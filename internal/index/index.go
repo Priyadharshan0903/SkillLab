@@ -89,11 +89,15 @@ func entry(dir string, knownAgents []string) (*Entry, error) {
 	}, nil
 }
 
-// Load reads repo/index.json. A repo without one is indexed in memory.
+// Load reads repo/index.json. A repo without one is indexed in memory, and a
+// brand new repo has no skills.
 func Load(repo string, knownAgents []string) (*Index, error) {
 	var idx Index
 	err := config.ReadJSON(filepath.Join(repo, FileName), &idx, false)
 	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(repo, "skills")); errors.Is(err, fs.ErrNotExist) {
+			return &Index{Version: version, Skills: []Entry{}}, nil
+		}
 		return Build(repo, knownAgents)
 	} else if err != nil {
 		return nil, err

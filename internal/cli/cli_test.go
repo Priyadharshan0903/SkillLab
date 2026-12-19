@@ -337,6 +337,29 @@ func TestJSONOutput(t *testing.T) {
 	}
 }
 
+func TestEmptySkillsRepo(t *testing.T) {
+	e := newEnv(t)
+	empty := filepath.Join(filepath.Dir(e.repo), "empty.git")
+	e.git(empty, "init", "--quiet", "--bare", "--initial-branch=main")
+	e.ok("init", "--repo", empty)
+	if out := e.ok("list"); !strings.Contains(out, "No skills yet") {
+		t.Errorf("list = %q", out)
+	}
+	e.ok("update")
+	e.fails("skill not found", "add", "go-review")
+
+	// The first push arrives with an ordinary update.
+	e.git(e.repo, "push", "--quiet", empty, "HEAD:refs/heads/main")
+	e.ok("update")
+	e.ok("add", "go-review")
+	e.installed(e.claude, "go-review")
+
+	if err := os.Rename(empty, empty+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("git pull failed", "update")
+}
+
 func TestHomeIsNotAProject(t *testing.T) {
 	e := newEnv(t)
 	e.ok("init", "--repo", e.repo)

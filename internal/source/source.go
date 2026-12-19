@@ -3,6 +3,7 @@
 package source
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -132,15 +133,25 @@ func (g Git) Clone(s config.Source, dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	return g.run("", "clone", "--quiet", "--", s.URL, dir)
+	_, err := g.run("", "clone", "--quiet", "--", s.URL, dir)
+	return err
 }
 
-// Pull fast-forwards the clone in dir.
+// Pull fast-forwards the clone in dir. There is nothing to pull while the remote
+// repo is still empty.
 func (g Git) Pull(dir string) error {
-	return g.run(dir, "pull", "--quiet", "--ff-only")
+	if _, err := g.run(dir, "rev-parse", "--quiet", "--verify", "HEAD"); err != nil {
+		heads, err := g.run(dir, "ls-remote", "--quiet", "--heads", "origin")
+		if err != nil || heads == "" {
+			return err
+		}
+	}
+	_, err := g.run(dir, "pull", "--quiet", "--ff-only")
+	return err
 }
 
-func (g Git) run(dir string, args ...string) error {
+// run returns what git printed to stdout.
+func (g Git) run(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Stdin = os.Stdin
@@ -156,11 +167,13 @@ func (g Git) run(dir string, args ...string) error {
 		cmd.Stdin = nil
 		cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	}
-	out, err := cmd.CombinedOutput()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
 	if errors.Is(err, exec.ErrNotFound) {
-		return errors.New("git is not installed")
+		return "", errors.New("git is not installed")
 	} else if err != nil {
-		return fmt.Errorf("git %s failed: %w\n%s", args[0], err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("git %s failed: %w\n%s", args[0], err, strings.TrimSpace(stdout.String()+stderr.String()))
 	}
-	return nil
+	return strings.TrimSpace(stdout.String()), nil
 }
