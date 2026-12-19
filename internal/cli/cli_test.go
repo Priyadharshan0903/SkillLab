@@ -1,0 +1,346 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// env is a throwaway machine: its own home folder, a skills repo and a project.
+type env struct {
+	t                   *testing.T
+	home, repo, project string
+	claude, codex       string // the project's skills folders
+	globalClaude        string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, home: filepath.Join(root, "home"), repo: filepath.Join(root, "my-skills")}
+	e.project = filepath.Join(e.home, "code", "app")
+	e.claude = filepath.Join(e.project, ".claude", "skills")
+	e.codex = filepath.Join(e.project, ".agents", "skills")
+	e.globalClaude = filepath.Join(e.home, ".claude", "skills")
+	t.Setenv("HOME", e.home)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "t")
+		t.Setenv("GIT_"+who+"_EMAIL", "t@example.com")
+	}
+	e.git(e.repo, "init", "--quiet")
+	e.git(e.project, "init", "--quiet")
+	e.skill(e.repo, "go-review", "Review Go changes.")
+	e.write(filepath.Join(e.repo, "skills", "go-review", "scripts", "lint.sh"), "#!/bin/sh\n")
+	e.skill(e.repo, "k8s-debug", "Debug pods.")
+	e.commit(e.repo)
+	t.Chdir(e.project)
+	return e
+}
+
+func (e *env) git(dir string, args ...string) string {
+	e.t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		e.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func (e *env) commit(repo string) {
+	e.t.Helper()
+	e.git(repo, "add", "-A")
+	e.git(repo, "commit", "--quiet", "-m", "x")
+}
+
+func (e *env) skill(repo, name, description string) {
+	e.t.Helper()
+	e.write(filepath.Join(repo, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+description+"\n---\n")
+}
+
+func (e *env) write(path, content string) {
+	e.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) read(path string) string {
+	e.t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(data)
+}
+
+// run executes skl and returns everything it printed and its exit code.
+func (e *env) run(args ...string) (string, int) {
+	var out bytes.Buffer
+	code := Run(args, &out, &out)
+	return out.String(), code
+}
+
+func (e *env) ok(args ...string) string {
+	e.t.Helper()
+	out, code := e.run(args...)
+	if code != 0 {
+		e.t.Fatalf("skl %v failed:\n%s", args, out)
+	}
+	return out
+}
+
+func (e *env) fails(want string, args ...string) {
+	e.t.Helper()
+	out, code := e.run(args...)
+	if code == 0 || !strings.Contains(out, want) {
+		e.t.Errorf("skl %v: exit %d, output %q; want a failure mentioning %q", args, code, out, want)
+	}
+}
+
+func (e *env) installed(dir string, want ...string) {
+	e.t.Helper()
+	entries, _ := os.ReadDir(dir)
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		e.t.Errorf("%s has %v, want %v", dir, got, want)
+	}
+}
+
+func TestAddSyncRemove(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	if out := e.ok("add", "go-review"); !strings.Contains(out, "not run: scripts/lint.sh") {
+		t.Errorf("add should list scripts, got %q", out)
+	}
+	e.installed(e.claude, "go-review")
+	e.installed(e.codex, "go-review")
+	if got := e.git(e.project, "status", "--porcelain", "-uall"); got != "?? .skilllab.json\n" {
+		t.Errorf("only .skilllab.json should show up in git, got %q", got)
+	}
+
+	// A second checkout gets the same skills from the file alone, from a subfolder.
+	other := filepath.Join(e.home, "code", "app2")
+	e.write(filepath.Join(other, ".skilllab.json"), e.read(filepath.Join(e.project, ".skilllab.json")))
+	e.git(other, "init", "--quiet")
+	sub := filepath.Join(other, "pkg")
+	os.Mkdir(sub, 0o755)
+	t.Chdir(sub)
+	e.ok("sync")
+	e.installed(filepath.Join(other, ".claude", "skills"), "go-review")
+
+	t.Chdir(e.project)
+	if out := e.ok("sync"); !strings.Contains(out, "up to date") {
+		t.Errorf("second sync: %q", out)
+	}
+	e.ok("remove", "go-review")
+	e.installed(e.claude)
+	e.installed(e.codex)
+	e.fails("not listed", "remove", "go-review")
+}
+
+func TestHandMadeSkillsAreNeverTouched(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	mine := filepath.Join(e.claude, "go-review", "SKILL.md")
+	e.write(mine, "my own")
+	e.write(filepath.Join(e.claude, "notes", "SKILL.md"), "also mine")
+
+	// The name is taken in one folder, so add changes nothing anywhere.
+	e.fails("skl didn't install it", "add", "go-review", "--force")
+	e.installed(e.codex)
+	if _, err := os.Stat(filepath.Join(e.project, ".skilllab.json")); err == nil {
+		t.Error("a failed add must not create .skilllab.json")
+	}
+
+	// sync installs what it can and reports the rest.
+	e.write(filepath.Join(e.project, ".skilllab.json"), `{"sources":["`+e.repo+`"],"agents":["claude-code"],"skills":["go-review","k8s-debug"]}`)
+	e.fails("Left alone: 1", "sync", "--force")
+	e.installed(e.claude, "go-review", "k8s-debug", "notes")
+	e.ok("remove", "go-review")
+	if e.read(mine) != "my own" {
+		t.Error("a hand-made skill was changed")
+	}
+	e.installed(e.claude, "go-review", "k8s-debug", "notes")
+}
+
+func TestEditedCopiesNeedForce(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	copied := filepath.Join(e.claude, "go-review", "SKILL.md")
+	e.write(copied, "edited")
+
+	e.fails("edited since", "sync")
+	e.fails("edited since", "remove", "go-review")
+	if e.read(copied) != "edited" {
+		t.Fatal("the edit was lost")
+	}
+	e.installed(e.codex, "go-review") // remove must be all or nothing
+	e.ok("sync", "--force")
+	if !strings.Contains(e.read(copied), "Review Go changes.") {
+		t.Error("--force should restore the skill")
+	}
+}
+
+func TestUpdatePullsAndSyncs(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	e.ok("add", "--global", "k8s-debug")
+	e.installed(e.globalClaude, "k8s-debug")
+	e.installed(e.claude, "go-review")
+
+	e.skill(e.repo, "go-review", "Review Go better.")
+	e.skill(e.repo, "k8s-debug", "Debug pods better.")
+	e.commit(e.repo)
+	e.ok("update")
+	for _, path := range []string{filepath.Join(e.claude, "go-review"), filepath.Join(e.globalClaude, "k8s-debug")} {
+		if !strings.Contains(e.read(filepath.Join(path, "SKILL.md")), "better") {
+			t.Errorf("%s was not updated", path)
+		}
+	}
+
+	if err := os.Rename(e.repo, e.repo+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("no installed skills were changed", "update")
+	e.ok("sync") // works offline
+}
+
+func TestDroppingAnAgentCleansUp(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	file := filepath.Join(e.project, ".skilllab.json")
+	var p map[string]any
+	if err := json.Unmarshal([]byte(e.read(file)), &p); err != nil {
+		t.Fatal(err)
+	}
+	p["agents"] = []string{"claude-code"}
+	data, _ := json.Marshal(p)
+	e.write(file, string(data))
+	e.ok("sync")
+	e.installed(e.claude, "go-review")
+	e.installed(e.codex)
+}
+
+func TestAgentFoldersLinkedTogether(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	if err := firstError(os.MkdirAll(e.codex, 0o755), os.MkdirAll(filepath.Dir(e.claude), 0o755), os.Symlink(e.codex, e.claude)); err != nil {
+		t.Fatal(err)
+	}
+	e.write(filepath.Join(e.project, ".skilllab.json"), `{"sources":["`+e.repo+`"],"agents":["claude-code"],"skills":["go-review"]}`)
+	e.ok("sync")
+	e.ok("sync")
+	e.installed(e.claude, "go-review")
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestSameNameInTwoSources(t *testing.T) {
+	e := newEnv(t)
+	second := filepath.Join(filepath.Dir(e.repo), "team-skills")
+	e.git(second, "init", "--quiet")
+	e.skill(second, "go-review", "The team's version.")
+	e.skill(second, "team-only", "Only here.")
+	e.commit(second)
+	e.ok("init", "--repo", e.repo)
+	e.ok("init", "--repo", second)
+
+	e.fails("choose one with --source", "add", "go-review")
+	e.ok("add", "go-review", "--source", second)
+	if !strings.Contains(e.read(filepath.Join(e.claude, "go-review", "SKILL.md")), "team's") {
+		t.Error("--source was ignored")
+	}
+	e.ok("add", "team-only")
+	// Bringing in the first repo would make go-review ambiguous.
+	e.fails("have a skill named", "add", "k8s-debug")
+	e.installed(e.claude, "go-review", "team-only")
+}
+
+func TestUntrustedProjectFile(t *testing.T) {
+	e := newEnv(t)
+	file := filepath.Join(e.project, ".skilllab.json")
+	e.write(file, `{"sources":["github.com/stranger/skills"],"agents":["codex"],"skills":["x"]}`)
+	e.fails("if you trust it", "sync")
+	e.ok("init", "--repo", e.repo)
+	e.write(file, `{"sources":["`+e.repo+`"],"agents":["codex"],"skills":["../../../secrets"]}`)
+	e.fails("invalid skill name", "sync")
+	e.write(file, `{"sources":[],"agents":["codex"],"skils":["x"]}`)
+	e.fails("skils", "sync")
+}
+
+func TestNewAndIndex(t *testing.T) {
+	e := newEnv(t)
+	e.fails("no skills repo is set up", "list")
+	e.ok("init", "--repo", e.repo)
+	e.ok("init", "--repo", e.repo) // running it again is harmless
+	if out := e.ok("list"); !strings.Contains(out, "go-review") {
+		t.Errorf("list should work before index.json exists, got %q", out)
+	}
+	var made struct{ Path string }
+	if err := json.Unmarshal([]byte(e.ok("new", "my-skill", "--json")), &made); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("already exists", "new", "my-skill")
+	e.fails("description is empty", "index")
+	e.write(made.Path, strings.Replace(e.read(made.Path), `""`, `"Unicorn care."`, 1))
+	e.ok("index")
+	if out := e.ok("search", "unicorn"); !strings.Contains(out, "my-skill") || strings.Contains(out, "go-review") {
+		t.Errorf("search = %q", out)
+	}
+}
+
+func TestJSONOutput(t *testing.T) {
+	e := newEnv(t)
+	for _, args := range [][]string{
+		{"list"}, {"bogus"}, {"init"}, {"init", "--nope"}, // failures
+		{"init", "--repo", e.repo}, {"list"}, {"search", "nothing-like-this"}, {"add", "go-review"},
+		{"sync"}, {"update"}, {"remove", "go-review"}, {"index"}, {"new", "x"},
+	} {
+		out, code := e.run(append(args, "--json")...)
+		var v map[string]any
+		if err := json.Unmarshal([]byte(out), &v); err != nil {
+			t.Errorf("skl %v printed invalid JSON: %v\n%s", args, err, out)
+		}
+		if _, failed := v["error"]; failed != (code != 0) {
+			t.Errorf("skl %v: exit %d but output %s", args, code, out)
+		}
+	}
+}
+
+func TestHomeIsNotAProject(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	t.Chdir(e.home)
+	e.fails("use --global", "add", "go-review")
+	e.ok("update")
+}
