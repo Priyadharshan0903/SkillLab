@@ -77,7 +77,7 @@ func (a *app) root() *cobra.Command {
 	root.AddCommand(
 		a.initCmd(), a.listCmd(), a.searchCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(),
-		a.newCmd(), a.indexCmd(),
+		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(),
 	)
 	return root
 }

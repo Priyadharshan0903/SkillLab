@@ -74,8 +74,20 @@ type frontmatter struct {
 	} `yaml:"metadata"`
 }
 
-// Load reads and validates the skill in dir.
+// Load reads and validates the skill in dir, whose folder must be named after it.
 func Load(dir string) (*Skill, error) {
+	s, err := Read(dir)
+	if err != nil {
+		return nil, err
+	}
+	if base := filepath.Base(dir); s.Name != base {
+		return nil, fmt.Errorf("%s: name %q must match its folder name %q", filepath.Join(dir, FileName), s.Name, base)
+	}
+	return s, nil
+}
+
+// Read is Load for a folder that may have any name.
+func Read(dir string) (*Skill, error) {
 	data, err := os.ReadFile(filepath.Join(dir, FileName))
 	if err != nil {
 		return nil, err
@@ -83,9 +95,6 @@ func Load(dir string) (*Skill, error) {
 	s, err := parse(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, FileName), err)
-	}
-	if base := filepath.Base(dir); s.Name != base {
-		return nil, fmt.Errorf("%s: name %q must match its folder name %q", filepath.Join(dir, FileName), s.Name, base)
 	}
 	s.Dir = dir
 	return s, nil

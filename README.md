@@ -35,11 +35,25 @@ skl add go-code-review
 | `skl sync` | Make the installed skills match `.skilllab.json` |
 | `skl update` | Pull every skills repo, then sync global skills and this project |
 | `skl new <name>` | Start a new skill in your skills repo |
-| `skl index` | Rebuild `index.json` in your skills repo |
+| `skl import <folder>...` | Copy skill folders you already have into your skills repo |
+| `skl push` | Rebuild `index.json`, then commit and push your skills |
+| `skl index` | Rebuild `index.json` without committing |
 
 - `--global` on `add`, `remove` and `sync` works on skills for every project on the machine.
 - `--json` works on every command.
 - `github.com/you/my-skills` is cloned over SSH. Pass a full `https://` URL to use HTTPS.
+
+### Add to your library
+
+```sh
+skl new my-skill                  # then fill in the SKILL.md it creates
+skl import ~/.claude/skills/foo   # or copy in a skill you already have
+skl push
+```
+
+`skl push` commits only `skills/` and `index.json`, and stops if any skill is broken. Use `-m` to write your own commit message.
+
+If you improve an installed copy, send it back with `skl import --force .claude/skills/<name>`, then `skl push`.
 
 ## Skills repo layout
 
@@ -60,7 +74,7 @@ agents: [claude-code]   # leave out to support every agent
 ---
 ```
 
-`skl list` and `skl search` read `index.json`, so run `skl index` and commit the result after changing a skill.
+`skl list` and `skl search` read `index.json`. `skl push` keeps it up to date.
 
 ## Safety
 

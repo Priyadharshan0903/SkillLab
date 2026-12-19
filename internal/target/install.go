@@ -130,7 +130,7 @@ func plan(f *Folder, name string, force bool) (*Action, error) {
 		case st == absent || st == unmanaged:
 			return nil, nil
 		case st == edited && !force:
-			a.Kind, a.Reason = Conflict, "no longer wanted, but edited since it was installed; save your edits, then use --force to remove it"
+			a.Kind, a.Reason = Conflict, "edited since it was installed; keep the edits with skl import --force on this folder, then remove it with --force"
 		default:
 			a.Kind = Removed
 		}
@@ -149,7 +149,7 @@ func plan(f *Folder, name string, force bool) (*Action, error) {
 		a.Kind = Unchanged
 		return a, nil
 	case st == edited && !force:
-		a.Kind, a.Reason = Conflict, "edited since it was installed; copy your edits to the skills repo, then use --force to replace it"
+		a.Kind, a.Reason = Conflict, "edited since it was installed; keep the edits with skl import --force on this folder, or drop them with --force"
 		return a, nil
 	case st == absent:
 		a.Kind = Installed
@@ -179,42 +179,20 @@ func Apply(actions []Action) error {
 	return nil
 }
 
-// install builds the new copy next to the skills folder and then swaps it in, so
-// an agent never sees a half-written skill and a failure keeps the old copy.
 func install(a Action) error {
 	folder := filepath.Dir(a.Path)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(folder), ".skilllab-tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	next, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
-	if err := skill.Copy(a.from, next); err != nil {
-		return err
-	}
-	// Installed copies are rebuilt from .skilllab.json, so keep them out of the
-	// project's git history.
-	if err := os.WriteFile(filepath.Join(next, ".gitignore"), []byte("*\n"), 0o644); err != nil {
-		return err
-	}
-	if err := writeMarker(next, a.Source); err != nil {
-		return err
-	}
-	if a.Kind == Updated {
-		if err := os.Rename(a.Path, old); err != nil {
+	// Staged outside the skills folder, where an agent could pick it up.
+	return skill.Place(a.from, a.Path, filepath.Dir(folder), func(dir string) error {
+		// Installed copies are rebuilt from .skilllab.json, so keep them out of
+		// the project's git history.
+		if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
 			return err
 		}
-	}
-	if err := os.Rename(next, a.Path); err != nil {
-		if a.Kind == Updated {
-			err = errors.Join(err, os.Rename(old, a.Path))
-		}
-		return err
-	}
-	return nil
+		return writeMarker(dir, a.Source)
+	})
 }
 
 func writeMarker(dir, source string) error {

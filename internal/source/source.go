@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Priyadharshan0903/SkillLab/internal/config"
@@ -140,13 +142,64 @@ func (g Git) Clone(s config.Source, dir string) error {
 // Pull fast-forwards the clone in dir. There is nothing to pull while the remote
 // repo is still empty.
 func (g Git) Pull(dir string) error {
-	if _, err := g.run(dir, "rev-parse", "--quiet", "--verify", "HEAD"); err != nil {
-		heads, err := g.run(dir, "ls-remote", "--quiet", "--heads", "origin")
-		if err != nil || heads == "" {
-			return err
+	_, err := g.run(dir, "pull", "--quiet", "--ff-only")
+	if err != nil {
+		if heads, lsErr := g.run(dir, "ls-remote", "--quiet", "--heads", "origin"); lsErr == nil && heads == "" {
+			return nil
 		}
 	}
-	_, err := g.run(dir, "pull", "--quiet", "--ff-only")
+	return err
+}
+
+// publishPaths is everything Publish may commit. Other changes in the repo, and
+// clutter, are left for the user.
+var publishPaths = []string{"--", "skills", "index.json", ":(exclude,glob)**/.DS_Store", ":(exclude,glob)**/__pycache__/**"}
+
+// Commit commits the skills and index in dir, and returns the skills that
+// changed. An empty message gets one naming them. committed is false if there
+// was nothing to commit.
+func (g Git) Commit(dir, message string) (skills []string, committed bool, err error) {
+	if _, err := g.run(dir, append([]string{"add", "--all"}, publishPaths...)...); err != nil {
+		return nil, false, err
+	}
+	out, err := g.run(dir, append([]string{"diff", "--cached", "--relative", "--name-only", "--no-renames", "-z"}, publishPaths...)...)
+	if err != nil || out == "" {
+		return nil, false, err
+	}
+	for path := range strings.SplitSeq(out, "\x00") {
+		if parts := strings.Split(path, "/"); len(parts) > 2 && !slices.Contains(skills, parts[1]) {
+			skills = append(skills, parts[1])
+		}
+	}
+	if message == "" {
+		message = "Update skills: " + strings.Join(skills, ", ")
+		if len(skills) == 0 {
+			message = "Rebuild index.json"
+		}
+	}
+	_, err = g.run(dir, append([]string{"commit", "--quiet", "-m", message}, publishPaths...)...)
+	return skills, err == nil, err
+}
+
+// Push pushes the current branch and reports whether there was anything to push.
+func (g Git) Push(dir string) (bool, error) {
+	if ahead, err := g.run(dir, "rev-list", "--count", "@{upstream}..HEAD"); err == nil && ahead == "0" {
+		return false, nil
+	}
+	_, err := g.run(dir, "push", "--quiet", "--set-upstream", "origin", "HEAD")
+	return err == nil, err
+}
+
+// DropIndex undoes local changes to index.json, which is generated, so they
+// can't get in the way of a pull.
+func (g Git) DropIndex(dir string) error {
+	if _, err := g.run(dir, "cat-file", "-e", "HEAD:./index.json"); err != nil {
+		if err := os.Remove(filepath.Join(dir, "index.json")); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	_, err := g.run(dir, "checkout", "--quiet", "HEAD", "--", "index.json")
 	return err
 }
 

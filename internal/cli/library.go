@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -15,7 +16,8 @@ import (
 	"github.com/Priyadharshan0903/SkillLab/internal/target"
 )
 
-// Commands about the skills repo itself: init, list, search, new and index.
+// Commands about the skills repo itself: init, list, search, new, import, index
+// and push.
 
 func (a *app) initCmd() *cobra.Command {
 	var repo string
@@ -199,7 +201,7 @@ func (a *app) newCmd() *cobra.Command {
 				return err
 			}
 			a.print(map[string]string{"name": name, "path": path, "repo": repo}, func() {
-				a.printf("Created %s\nFill in the description, run skl index, then commit and push %s\n", a.short(path), a.short(repo))
+				a.printf("Created %s\nFill in the description and instructions, then run: skl push\n", a.short(path))
 			})
 			return nil
 		},
@@ -245,5 +247,162 @@ func (a *app) indexCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
+	return cmd
+}
+
+type imported struct {
+	Name   string   `json:"name"`
+	Action string   `json:"action"` // added, replaced or unchanged
+	Path   string   `json:"path"`
+	Files  []string `json:"files"`
+
+	from string
+}
+
+func (a *app) importCmd() *cobra.Command {
+	var ref string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "import <folder>...",
+		Short: "Copy skill folders you already have into your skills repo",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(_ *cobra.Command, folders []string) error {
+			repo, err := a.skillsRepo(ref)
+			if err != nil {
+				return err
+			}
+			// Check every folder before copying any.
+			var list []imported
+			for _, folder := range folders {
+				im, err := planImport(folder, repo, force)
+				if err != nil {
+					return err
+				}
+				if slices.ContainsFunc(list, func(other imported) bool { return other.Name == im.Name }) {
+					return fmt.Errorf("two of these folders have a skill named %q", im.Name)
+				}
+				list = append(list, *im)
+			}
+			skills := filepath.Join(repo, "skills")
+			if err := os.MkdirAll(skills, 0o755); err != nil {
+				return err
+			}
+			for _, im := range list {
+				if im.Action == "unchanged" {
+					continue
+				}
+				if err := skill.Place(im.from, im.Path, skills, nil); err != nil {
+					return fmt.Errorf("%s: %w", im.Name, err)
+				}
+			}
+			a.print(map[string]any{"repo": repo, "skills": list}, func() {
+				for _, im := range list {
+					a.printf("%-9s  %s\n", im.Action, a.short(im.Path))
+					for _, f := range im.Files {
+						a.printf("           %s\n", plain(f))
+					}
+				}
+				a.printf("Check the files above, then publish with: skl push\n")
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
+	cmd.Flags().BoolVar(&force, "force", false, "replace a skill that is already in the skills repo")
+	return cmd
+}
+
+func planImport(folder, repo string, force bool) (*imported, error) {
+	from, err := filepath.Abs(folder)
+	if err != nil {
+		return nil, err
+	}
+	if from, err = filepath.EvalSymlinks(from); err != nil {
+		return nil, err
+	}
+	s, err := skill.Read(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s is not a skill folder: it has no %s", folder, skill.FileName)
+	} else if err != nil {
+		return nil, err
+	}
+	im := &imported{Name: s.Name, Action: "added", Path: filepath.Join(repo, "skills", s.Name), from: from}
+	if im.Files, err = skill.Files(from); err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(im.Path); errors.Is(err, os.ErrNotExist) {
+		return im, nil
+	} else if err != nil {
+		return nil, err
+	}
+	hash, err := skill.Hash(from)
+	if err != nil {
+		return nil, err
+	}
+	old, oldErr := skill.Hash(im.Path)
+	switch {
+	case oldErr == nil && old == hash:
+		im.Action = "unchanged"
+	case force:
+		im.Action = "replaced"
+	default:
+		return nil, fmt.Errorf("your skills repo already has a different %s; use --force to replace it", s.Name)
+	}
+	return im, nil
+}
+
+func (a *app) pushCmd() *cobra.Command {
+	var ref, message string
+	cmd := &cobra.Command{
+		Use:   "push",
+		Short: "Rebuild index.json, then commit and push your skills",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			repo, err := a.skillsRepo(ref)
+			if err != nil {
+				return err
+			}
+			// Stop before touching git if any skill is broken.
+			if _, err := index.Build(repo, target.Agents()); err != nil {
+				return fmt.Errorf("nothing was pushed: %w", err)
+			}
+			git := a.git()
+			// Pull first, so the new index also covers skills from other machines.
+			if err := git.DropIndex(repo); err != nil {
+				return err
+			}
+			pullErr := git.Pull(repo)
+			idx, err := index.Build(repo, target.Agents())
+			if err == nil {
+				_, err = index.Save(repo, idx)
+			}
+			if pullErr != nil {
+				return fmt.Errorf("nothing was pushed; if this repo and the remote have both changed, combine them with git pull in %s: %w", a.short(repo), pullErr)
+			} else if err != nil {
+				return fmt.Errorf("nothing was pushed: %w", err)
+			}
+			skills, _, err := git.Commit(repo, message)
+			if err != nil {
+				return err
+			}
+			pushed, err := git.Push(repo)
+			if err != nil {
+				return fmt.Errorf("your changes are committed on this machine but not pushed; run skl push again: %w", err)
+			}
+			a.print(map[string]any{"repo": repo, "skills": append([]string{}, skills...), "pushed": pushed}, func() {
+				switch {
+				case !pushed:
+					a.printf("Nothing to push.\n")
+				case len(skills) == 0:
+					a.printf("Pushed.\n")
+				default:
+					a.printf("Pushed: %s\nRun skl update to refresh installed copies.\n", plain(strings.Join(skills, ", ")))
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
+	cmd.Flags().StringVarP(&message, "message", "m", "", "commit message")
 	return cmd
 }

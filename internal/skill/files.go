@@ -3,6 +3,7 @@ package skill
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -70,6 +71,50 @@ func Hash(dir string) (string, error) {
 		h.Write(data)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// Files lists a skill's files, relative to its folder.
+func Files(dir string) ([]string, error) {
+	list, err := files(dir)
+	out := make([]string, len(list))
+	for i, f := range list {
+		out[i] = f.rel
+	}
+	return out, err
+}
+
+// Place copies the skill in src to dst, replacing what is there. It builds the
+// copy in a temporary folder under staging and then swaps it in, so nobody sees
+// a half-written skill and a failure keeps the old one. staging must be on the
+// same disk as dst. finish, if set, can add files to the copy before the swap.
+func Place(src, dst, staging string, finish func(dir string) error) error {
+	tmp, err := os.MkdirTemp(staging, ".skilllab-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	next, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
+	if err := Copy(src, next); err != nil {
+		return err
+	}
+	if finish != nil {
+		if err := finish(next); err != nil {
+			return err
+		}
+	}
+	moved := true
+	if err := os.Rename(dst, old); errors.Is(err, fs.ErrNotExist) {
+		moved = false
+	} else if err != nil {
+		return err
+	}
+	if err := os.Rename(next, dst); err != nil {
+		if moved {
+			err = errors.Join(err, os.Rename(old, dst))
+		}
+		return err
+	}
+	return nil
 }
 
 // Copy copies a skill's files from src into dst, which must not exist yet.

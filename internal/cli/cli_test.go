@@ -324,7 +324,7 @@ func TestJSONOutput(t *testing.T) {
 	for _, args := range [][]string{
 		{"list"}, {"bogus"}, {"init"}, {"init", "--nope"}, // failures
 		{"init", "--repo", e.repo}, {"list"}, {"search", "nothing-like-this"}, {"add", "go-review"},
-		{"sync"}, {"update"}, {"remove", "go-review"}, {"index"}, {"new", "x"},
+		{"sync"}, {"update"}, {"remove", "go-review"}, {"index"}, {"import", filepath.Join(e.repo, "skills", "k8s-debug")}, {"new", "x"}, {"push"},
 	} {
 		out, code := e.run(append(args, "--json")...)
 		var v map[string]any
@@ -358,6 +358,147 @@ func TestEmptySkillsRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.fails("git pull failed", "update")
+}
+
+// remote makes a bare copy of the skills repo to push to, and sets it up.
+func (e *env) remote() (bare, clone string) {
+	e.t.Helper()
+	bare = filepath.Join(filepath.Dir(e.repo), "remote.git")
+	e.git(filepath.Dir(bare), "clone", "--quiet", "--bare", e.repo, bare)
+	var out struct{ Path string }
+	if err := json.Unmarshal([]byte(e.ok("init", "--repo", bare, "--json")), &out); err != nil {
+		e.t.Fatal(err)
+	}
+	return bare, out.Path
+}
+
+func TestImportAndPush(t *testing.T) {
+	e := newEnv(t)
+	bare, clone := e.remote()
+	// The folder name differs from the skill's name, which is what counts.
+	mine := filepath.Join(e.home, "old", "Some Folder")
+	e.write(filepath.Join(mine, "SKILL.md"), "---\nname: mine\ndescription: My skill.\n---\n")
+	e.write(filepath.Join(mine, "scripts", "run.sh"), "echo hi\n")
+	e.write(filepath.Join(mine, ".gitignore"), "*\n") // must not hide the skill from git
+
+	if out := e.ok("import", mine); !strings.Contains(out, "added") || !strings.Contains(out, "scripts/run.sh") {
+		t.Errorf("import = %q", out)
+	}
+	e.write(filepath.Join(clone, "skills", "mine", ".DS_Store"), "junk")
+	e.write(filepath.Join(clone, "private-notes.txt"), "not a skill")
+	if out := e.ok("push"); !strings.Contains(out, "Pushed: mine") {
+		t.Errorf("push = %q", out)
+	}
+	files := e.git(bare, "ls-tree", "-r", "--name-only", "HEAD")
+	for path, want := range map[string]bool{"skills/mine/SKILL.md": true, "skills/mine/scripts/run.sh": true, "index.json": true, ".DS_Store": false, "private-notes.txt": false, ".skilllab-tmp": false} {
+		if strings.Contains(files, path) != want {
+			t.Errorf("%s in the remote should be %v:\n%s", path, want, files)
+		}
+	}
+	if got := strings.TrimSpace(e.git(bare, "log", "-1", "--format=%s")); got != "Update skills: mine" {
+		t.Errorf("commit message = %q", got)
+	}
+	if out := e.ok("push"); !strings.Contains(out, "Nothing to push") {
+		t.Errorf("second push = %q", out)
+	}
+	e.ok("add", "mine")
+}
+
+func TestImportRefuses(t *testing.T) {
+	e := newEnv(t)
+	_, clone := e.remote()
+	dir := filepath.Join(e.home, "go-review")
+	e.fails("not a skill folder", "import", e.project)
+	e.write(filepath.Join(dir, "SKILL.md"), "---\nname: go-review\ndescription: Different.\n---\n")
+	library := filepath.Join(clone, "skills", "go-review", "SKILL.md")
+	e.fails("use --force", "import", dir)
+	if strings.Contains(e.read(library), "Different") {
+		t.Error("the library's copy was replaced without --force")
+	}
+	e.fails("two of these folders", "import", "--force", dir, dir)
+	e.ok("import", "--force", dir)
+	if !strings.Contains(e.read(library), "Different") {
+		t.Error("--force should replace the library's copy")
+	}
+	if out := e.ok("import", dir); !strings.Contains(out, "unchanged") {
+		t.Errorf("importing again = %q", out)
+	}
+}
+
+func TestEditsGoBackToTheLibrary(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("add", "go-review")
+	copied := filepath.Join(e.claude, "go-review")
+	e.write(filepath.Join(copied, "SKILL.md"), "---\nname: go-review\ndescription: Improved here.\n---\n")
+	e.fails("skl import --force", "sync")
+	e.ok("import", "--force", copied)
+	e.ok("sync")
+	e.ok("push")
+	if got := e.read(filepath.Join(e.codex, "go-review", "SKILL.md")); !strings.Contains(got, "Improved here") {
+		t.Errorf("the other agent's copy = %q", got)
+	}
+}
+
+func TestPushStopsOnBrokenSkill(t *testing.T) {
+	e := newEnv(t)
+	bare, clone := e.remote()
+	before := e.git(bare, "rev-parse", "HEAD")
+	e.ok("new", "unfinished")
+	e.fails("description is empty", "push")
+	if e.git(bare, "rev-parse", "HEAD") != before || e.git(clone, "rev-parse", "HEAD") != before {
+		t.Error("a broken skill must not be committed or pushed")
+	}
+}
+
+func TestPushFromTwoMachines(t *testing.T) {
+	e := newEnv(t)
+	bare, clone := e.remote()
+	other := filepath.Join(filepath.Dir(e.repo), "other-mac")
+	e.git(filepath.Dir(other), "clone", "--quiet", bare, other)
+	e.skill(clone, "from-a", "A.")
+	e.skill(other, "from-b", "B.")
+	e.write(filepath.Join(other, "index.json"), `{"version":1,"skills":[]}`)
+	e.commit(other)
+	e.git(other, "push", "--quiet")
+
+	// Both sides have their own index.json; the generated file must not block this.
+	e.ok("index")
+	e.ok("push", "-m", "Add from-a")
+	var idx struct{ Skills []struct{ Name string } }
+	if err := json.Unmarshal([]byte(e.git(bare, "show", "HEAD:index.json")), &idx); err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.Skills) != 4 {
+		t.Errorf("the pushed index should list all 4 skills, got %v", idx.Skills)
+	}
+
+	// A commit that couldn't be pushed goes out next time.
+	if err := os.Rename(bare, bare+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	e.skill(clone, "later", "L.")
+	e.fails("nothing was pushed", "push")
+	if err := os.Rename(bare+"-gone", bare); err != nil {
+		t.Fatal(err)
+	}
+	e.commit(clone)
+	e.ok("push")
+	if !strings.Contains(e.git(bare, "ls-tree", "-r", "--name-only", "HEAD"), "skills/later/SKILL.md") {
+		t.Error("the waiting commit was not pushed")
+	}
+}
+
+func TestFirstPushToEmptyRepo(t *testing.T) {
+	e := newEnv(t)
+	empty := filepath.Join(filepath.Dir(e.repo), "empty.git")
+	e.git(empty, "init", "--quiet", "--bare", "--initial-branch=main")
+	e.ok("init", "--repo", empty)
+	e.fails("nothing was pushed", "push")
+	e.ok("import", filepath.Join(e.repo, "skills", "go-review"))
+	e.ok("push")
+	e.ok("update")
+	e.ok("add", "go-review")
 }
 
 func TestHomeIsNotAProject(t *testing.T) {
