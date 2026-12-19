@@ -25,35 +25,14 @@ skl add go-code-review
 
 `skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` and `.agents/skills`. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 
-| Command | What it does |
-| --- | --- |
-| `skl init --repo <url>` | Set up a skills repo on this machine |
-| `skl list` | List every skill you can add |
-| `skl search <words>` | Find skills by name, description or tag |
-| `skl add <name>...` | Add skills to this project and install them |
-| `skl remove <name>...` | Remove skills from this project and uninstall them |
-| `skl sync` | Make the installed skills match `.skilllab.json` |
-| `skl update` | Pull every skills repo, then sync global skills and this project |
-| `skl new <name>` | Start a new skill in your skills repo |
-| `skl import <folder>...` | Copy skill folders you already have into your skills repo |
-| `skl push` | Rebuild `index.json`, then commit and push your skills |
-| `skl index` | Rebuild `index.json` without committing |
-
-- `--global` on `add`, `remove` and `sync` works on skills for every project on the machine.
-- `--json` works on every command.
-- `github.com/you/my-skills` is cloned over SSH. Pass a full `https://` URL to use HTTPS.
-
-### Add to your library
+To add to your library:
 
 ```sh
-skl new my-skill                  # then fill in the SKILL.md it creates
-skl import ~/.claude/skills/foo   # or copy in a skill you already have
+skl new my-skill      # then fill in the SKILL.md it creates
 skl push
 ```
 
-`skl push` commits only `skills/` and `index.json`, and stops if any skill is broken. Use `-m` to write your own commit message.
-
-If you improve an installed copy, send it back with `skl import --force .claude/skills/<name>`, then `skl push`.
+**[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.
 
 ## Skills repo layout
 

@@ -409,6 +409,7 @@ func TestImportRefuses(t *testing.T) {
 	_, clone := e.remote()
 	dir := filepath.Join(e.home, "go-review")
 	e.fails("not a skill folder", "import", e.project)
+	e.fails("nope doesn't exist", "import", "nope")
 	e.write(filepath.Join(dir, "SKILL.md"), "---\nname: go-review\ndescription: Different.\n---\n")
 	library := filepath.Join(clone, "skills", "go-review", "SKILL.md")
 	e.fails("use --force", "import", dir)

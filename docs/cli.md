@@ -1,0 +1,230 @@
+# Using the skl CLI
+
+- [How it fits together](#how-it-fits-together)
+- [First-time setup](#first-time-setup)
+- [Common tasks](#common-tasks)
+- [Commands](#commands)
+- [Files skl uses](#files-skl-uses)
+- [Fixing errors](#fixing-errors)
+
+## How it fits together
+
+A skill lives in up to three places:
+
+1. **Your skills repo on GitHub** is the library. It holds every skill.
+2. **A clone in `~/.skilllab`** is this machine's copy of the library.
+3. **A project** has only the skills you added to it, in `.claude/skills` for Claude Code and `.agents/skills` for Codex.
+
+| To go | Use |
+| --- | --- |
+| From GitHub to this machine, and on to installed copies | `skl update` |
+| From this machine's library into a project | `skl add`, `skl sync` |
+| From a folder into this machine's library | `skl import` |
+| From this machine's library to GitHub | `skl push` |
+
+`skl new` creates a skill in the library. `skl add` installs one from the library into a project.
+
+## First-time setup
+
+You need git, Go, and a git repo for your skills. It can be empty, and should be private if your skills are personal.
+
+```sh
+git clone git@github.com:Priyadharshan0903/SkillLab.git
+cd SkillLab
+go install ./cmd/skl
+skl init --repo github.com/you/my-skills
+skl list
+```
+
+If your terminal can't find `skl`, add Go's bin folder to your `PATH` in `~/.zshrc`:
+
+```sh
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+Do the same on each machine.
+
+## Common tasks
+
+### Use a skill in a project
+
+```sh
+cd your-project
+skl search review
+skl add go-code-review
+git add .skilllab.json && git commit -m "Add go-code-review skill"
+```
+
+### Get a project's skills on another machine
+
+After cloning the project:
+
+```sh
+skl sync
+```
+
+### Create a skill
+
+```sh
+skl new my-skill
+```
+
+Open the `SKILL.md` it creates. Fill in the description, which agents use to decide when to load the skill, and write the instructions. Then:
+
+```sh
+skl push
+```
+
+### Bring in a skill you already have
+
+```sh
+skl import path/to/skill-folder
+skl push
+```
+
+### Improve a skill while working in a project
+
+Edit the installed copy, then send it back to the library:
+
+```sh
+skl import --force .claude/skills/my-skill
+skl push
+skl update
+```
+
+`skl update` brings the copy for your other agent up to date too.
+
+### Get the latest version of everything
+
+```sh
+skl update
+```
+
+This updates your global skills, plus the project you are in. Run `skl sync` in your other projects.
+
+### Have a skill in every project
+
+```sh
+skl add --global my-skill
+```
+
+Global skills are set per machine, so run this on each one.
+
+### Delete a skill from the library
+
+There is no command for this yet. Remove it from the projects that use it, delete its folder from `skills/` in the clone, then run `skl push`. `skl init --repo <url>` prints where the clone is, and is safe to run again.
+
+## Commands
+
+`--json` works on every command and prints machine-readable output. A command that fails exits with code 1.
+
+### `skl init --repo <url>`
+
+Sets up a skills repo on this machine. Run it once for each repo.
+
+`github.com/you/my-skills` is cloned over SSH. To use HTTPS, pass the full URL, such as `https://github.com/you/my-skills`. A local path works too. URLs containing a password or token are refused.
+
+### `skl list`
+
+Lists every skill in your library with its description.
+
+### `skl search <words>...`
+
+Searches names, descriptions and tags. Skills matching every word are shown. If there are none, you get those matching any word.
+
+### `skl add <name>...`
+
+Adds skills to the current project and installs them. It creates `.skilllab.json` if needed, and lists any scripts a skill contains without running them.
+
+| Option | Meaning |
+| --- | --- |
+| `--global`, `-g` | Install for every project on this machine |
+| `--force` | Replace an installed copy even if you edited it |
+| `--source <repo>` | Take the skill from this repo, if several have it |
+
+### `skl remove <name>...`
+
+Removes skills from the current project and uninstalls them. They stay in your library.
+
+| Option | Meaning |
+| --- | --- |
+| `--global`, `-g` | Remove from your global skills |
+| `--force` | Remove an installed copy even if you edited it |
+
+### `skl sync`
+
+Makes the installed skills match `.skilllab.json`: installs what is missing, updates what is old and removes what is no longer listed. It doesn't contact GitHub, so it works offline.
+
+| Option | Meaning |
+| --- | --- |
+| `--global`, `-g` | Sync your global skills instead of this project |
+| `--force` | Replace or remove installed copies even if you edited them |
+
+### `skl update`
+
+Pulls every skills repo, then syncs your global skills and the current project. `--force` works as it does for `skl sync`.
+
+### `skl new <name>`
+
+Creates `skills/<name>/SKILL.md` in your library. Names use lowercase letters, digits and hyphens, such as `go-code-review`.
+
+### `skl import <folder>...`
+
+Copies skill folders into your library. The skill is named by the `name` in its `SKILL.md`, whatever the folder is called. Check the files it lists before you push them.
+
+Use `--force` to replace a different skill that has the same name.
+
+### `skl push`
+
+Pulls, rebuilds `index.json`, then commits and pushes your library.
+
+It commits only `skills/` and `index.json`. If any skill is broken, it stops before committing anything.
+
+Use `-m "message"` to write the commit message yourself.
+
+### `skl index [path]`
+
+Rebuilds `index.json` without committing. You rarely need it, because `skl push` does this for you.
+
+### Several skills repos
+
+`new`, `import`, `push` and `index` need to know which library to use. Pass `--source <repo>`, or run them from inside a skills repo.
+
+## Files skl uses
+
+| File | What it is |
+| --- | --- |
+| `.skilllab.json` | The skills, agents and skills repos a project uses. Commit it. |
+| `.claude/skills/`, `.agents/skills/` | Installed copies. Git ignores the ones `skl` installed. |
+| `.skilllab-managed` | Marks a copy `skl` installed. `skl` never changes a skill without it. |
+| `~/.skilllab/config.json` | This machine's skills repos and global skills |
+| `~/.skilllab/sources/` | Clones of your skills repos |
+
+To install for one agent only, edit `agents` in `.skilllab.json` and run `skl sync`:
+
+```json
+{
+  "sources": ["github.com/you/my-skills"],
+  "agents": ["claude-code"],
+  "skills": ["go-code-review"]
+}
+```
+
+## Fixing errors
+
+| Message | What to do |
+| --- | --- |
+| `no skills repo is set up yet` | Run `skl init --repo <url>`. |
+| `skill not found` | Run `skl update`, then check the name with `skl list`. |
+| `description is empty` | Fill in `description` in that skill's `SKILL.md`. |
+| `frontmatter is not valid YAML` | Put quotes around the description. |
+| `edited since it was installed` | Keep your edits with `skl import --force <folder>`, or drop them with `skl sync --force`. |
+| `a skill with this name is already there and skl didn't install it` | Move or delete that folder, then try again. |
+| `your skills repo already has a different <name>` | Use `skl import --force` to replace it, or change the `name` in your `SKILL.md`. |
+| `have a skill named` | Two of your repos have this skill. Choose one with `skl add <name> --source <repo>`. |
+| `is not set up on this machine` | The project uses a skills repo you haven't added. If you trust it, run the `skl init` command shown. |
+| `no .skilllab.json here` | Go to the project folder, or add its first skill with `skl add <name>`. |
+| `your home folder is not a project` | Go into a project, or use `--global`. |
+| `if this repo and the remote have both changed` | Run `git pull --rebase` in the folder shown, fix any conflicts, then `skl push` again. |
+
+If an agent doesn't notice a new skill, start a new session. Codex shows only skill names by default, so ask for the skill by name if it doesn't pick it up.

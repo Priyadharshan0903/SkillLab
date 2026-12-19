@@ -317,7 +317,9 @@ func planImport(folder, repo string, force bool) (*imported, error) {
 	if err != nil {
 		return nil, err
 	}
-	if from, err = filepath.EvalSymlinks(from); err != nil {
+	if from, err = filepath.EvalSymlinks(from); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s doesn't exist", folder)
+	} else if err != nil {
 		return nil, err
 	}
 	s, err := skill.Read(from)
