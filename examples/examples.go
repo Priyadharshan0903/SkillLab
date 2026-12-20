@@ -1,4 +1,4 @@
-// Package examples holds the skills that ship with skl.
+// Package examples holds the files that ship with skl.
 package examples
 
 import _ "embed"
@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed skilllab/SKILL.md
 var SkillLab []byte
+
+// ClaudeBlock is the note that skl keeps between its markers in CLAUDE.md.
+//
+//go:embed agent/claude-block.md
+var ClaudeBlock []byte

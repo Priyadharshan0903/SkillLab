@@ -25,6 +25,8 @@ type app struct {
 	home    string
 	cwd     string
 	machine *config.Machine
+	// files are the files outside the skills folders that a command wrote.
+	files []fileChange
 }
 
 // errReported means the command failed but its output already says why.
@@ -79,7 +81,7 @@ func (a *app) root() *cobra.Command {
 	root.AddCommand(
 		a.initCmd(), a.setupCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.statusCmd(), a.agentsCmd(),
-		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(),
+		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(),
 	)
 	return root
 }

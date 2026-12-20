@@ -30,6 +30,11 @@ func newEnv(t *testing.T) *env {
 	e.codex = filepath.Join(e.project, ".agents", "skills")
 	e.globalClaude = filepath.Join(e.home, ".claude", "skills")
 	t.Setenv("HOME", e.home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "") // a developer's own setting must not leak in
+	// Tests never have a terminal, wherever they run, unless one says otherwise.
+	oldTerm := isTerminal
+	isTerminal = func() bool { return false }
+	t.Cleanup(func() { isTerminal = oldTerm })
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, who := range []string{"AUTHOR", "COMMITTER"} {

@@ -25,12 +25,31 @@ var targets = func() map[string]struct{ Project, Global string } {
 	return t
 }()
 
+const claudeDirEnv = "CLAUDE_CONFIG_DIR"
+
+// ClaudeDir is where Claude Code keeps its settings, CLAUDE.md and global skills:
+// $CLAUDE_CONFIG_DIR when it is set, as it is for a second Claude account, else
+// .claude under home.
+func ClaudeDir(home string) string {
+	dir := os.Getenv(claudeDirEnv)
+	switch {
+	case dir == "":
+		return filepath.Join(home, ".claude")
+	case dir == "~" || strings.HasPrefix(dir, "~/"):
+		return filepath.Join(home, dir[1:])
+	}
+	return filepath.Clean(dir)
+}
+
 // Agents lists every agent skl can install into.
 func Agents() []string { return slices.Sorted(maps.Keys(targets)) }
 
 // Path is where an agent reads skills: under the project root, or under the home
 // folder for global skills.
 func Path(root string, global bool, agent string) string {
+	if global && agent == "claude-code" && os.Getenv(claudeDirEnv) != "" {
+		return filepath.Join(ClaudeDir(root), "skills")
+	}
 	rel := targets[agent].Project
 	if global {
 		rel = targets[agent].Global
