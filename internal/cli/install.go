@@ -54,7 +54,7 @@ func (s *scope) file() string {
 
 func (a *app) save(s *scope) error {
 	if s.global {
-		a.machine.Skills = s.skills
+		a.machine.Agents, a.machine.Skills = s.agents, s.skills
 		return a.machine.Save(a.home)
 	}
 	p := &config.Project{Sources: s.sources, Agents: s.agents, Skills: s.skills}
@@ -257,8 +257,8 @@ func (a *app) locate(name string, s *scope, ref string) (target.Wanted, error) {
 	return w, err
 }
 
-// change installs or removes the named skills and then records it. If any of
-// them can't be changed, nothing is.
+// change installs or removes the named skills, or all of them if names is nil,
+// and then records it. If any of them can't be changed, nothing is.
 func (a *app) change(s *scope, names []string, force bool) error {
 	actions, err := a.plan(s, names, force)
 	if err != nil {

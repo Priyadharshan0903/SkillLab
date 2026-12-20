@@ -28,6 +28,16 @@ var targets = func() map[string]struct{ Project, Global string } {
 // Agents lists every agent skl can install into.
 func Agents() []string { return slices.Sorted(maps.Keys(targets)) }
 
+// Path is where an agent reads skills: under the project root, or under the home
+// folder for global skills.
+func Path(root string, global bool, agent string) string {
+	rel := targets[agent].Project
+	if global {
+		rel = targets[agent].Global
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
 // Folder is one skills folder on disk and the agents that read it.
 type Folder struct {
 	Path   string
@@ -45,7 +55,7 @@ type Wanted struct {
 
 // Folders returns every agent folder under root with the skills each should
 // hold. Agents that aren't enabled want nothing, so sync cleans up after an
-// agent is removed. Agents whose folders are symlinked together share one entry.
+// agent is removed. Agents that read the same folder share one entry.
 func Folders(root string, global bool, enabled []string, skills map[string]Wanted) ([]*Folder, error) {
 	for _, a := range enabled {
 		if _, ok := targets[a]; !ok {
@@ -55,11 +65,7 @@ func Folders(root string, global bool, enabled []string, skills map[string]Wante
 	byPath := map[string]*Folder{}
 	var out []*Folder
 	for _, agent := range Agents() {
-		rel := targets[agent].Project
-		if global {
-			rel = targets[agent].Global
-		}
-		path := realPath(filepath.Join(root, filepath.FromSlash(rel)))
+		path := realPath(Path(root, global, agent))
 		f := byPath[path]
 		if f == nil {
 			f = &Folder{Path: path, Want: map[string]Wanted{}}

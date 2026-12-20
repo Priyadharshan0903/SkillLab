@@ -509,3 +509,79 @@ func TestHomeIsNotAProject(t *testing.T) {
 	e.fails("use --global", "add", "go-review")
 	e.ok("update")
 }
+
+func TestAgents(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.fails("no .skilllab.json here", "agents")
+	e.ok("add", "go-review")
+	file := filepath.Join(e.project, ".skilllab.json")
+
+	// Cursor and Codex share a folder, so it stays until neither is used.
+	e.ok("agents", "cursor", "claude-code", "cursor")
+	e.installed(e.codex, "go-review")
+	e.ok("agents", "claude-code")
+	e.installed(e.codex)
+	e.installed(e.claude, "go-review")
+	e.ok("agents", "cursor")
+	e.installed(e.codex, "go-review")
+	e.installed(e.claude)
+	var out struct {
+		Agents []struct {
+			Name    string
+			Enabled bool
+		}
+	}
+	if err := json.Unmarshal([]byte(e.ok("agents", "--json")), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range out.Agents {
+		if g.Enabled != (g.Name == "cursor") {
+			t.Errorf("%s enabled = %v", g.Name, g.Enabled)
+		}
+	}
+
+	// Nothing changes if the name is wrong or an edited copy would be lost.
+	before := e.read(file)
+	e.fails("unknown agent", "agents", "curser")
+	e.write(filepath.Join(e.codex, "go-review", "SKILL.md"), "edited")
+	e.fails("edited since", "agents", "claude-code")
+	e.installed(e.claude)
+	if e.read(file) != before {
+		t.Error("a failed change must not be saved")
+	}
+
+	// The global choice is also the default for new projects.
+	e.ok("agents", "--global", "claude-code")
+	other := filepath.Join(e.home, "code", "app2")
+	e.git(other, "init", "--quiet")
+	t.Chdir(other)
+	e.ok("add", "go-review")
+	e.installed(filepath.Join(other, ".claude", "skills"), "go-review")
+	e.installed(filepath.Join(other, ".agents", "skills"))
+}
+
+func TestSecretsAreNotPublished(t *testing.T) {
+	e := newEnv(t)
+	bare, clone := e.remote()
+	mine := filepath.Join(e.home, "mine")
+	e.write(filepath.Join(mine, "SKILL.md"), "---\nname: mine\ndescription: My skill.\n---\n")
+	e.write(filepath.Join(mine, ".env"), "TOKEN=hunter2\n")
+	e.fails(".env: this kind of file", "import", mine)
+	e.installed(filepath.Join(clone, "skills"), "go-review", "k8s-debug")
+
+	// Copied into the library by hand, so import never saw it.
+	before := e.git(bare, "rev-parse", "HEAD")
+	e.write(filepath.Join(clone, "skills", "k8s-debug", ".env"), "TOKEN=hunter2\n")
+	e.fails("k8s-debug/.env", "push")
+	if out, _ := e.run("push"); strings.Contains(out, "hunter2") {
+		t.Error("the secret itself was printed")
+	}
+	if e.git(bare, "rev-parse", "HEAD") != before || e.git(clone, "rev-parse", "HEAD") != before {
+		t.Error("a secret must not be committed or pushed")
+	}
+	e.ok("push", "--allow-secrets")
+	if !strings.Contains(e.git(bare, "ls-tree", "-r", "--name-only", "HEAD"), "k8s-debug/.env") {
+		t.Error("--allow-secrets should push the file")
+	}
+}
