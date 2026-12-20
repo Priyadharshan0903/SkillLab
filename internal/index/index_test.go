@@ -65,15 +65,15 @@ func TestSearch(t *testing.T) {
 		{Name: "pdf", Description: "Work with PDF files."},
 	}
 	tests := map[string]string{
-		"review":       "go-code-review k8s-debug", // a name match ranks first
-		"REVIEW pods":  "k8s-debug",                // both words beat one
+		"review":       "go-code-review k8s-debug",
+		"REVIEW pods":  "k8s-debug",
 		"quality":      "go-code-review",
-		"pdf unicorns": "pdf", // falls back to a partial match
+		"pdf unicorns": "pdf",
 		"unicorns":     "",
 	}
 	for query, want := range tests {
 		var got []string
-		for _, e := range Search(entries, func(e Entry) Entry { return e }, []string{query}) {
+		for _, e := range Search(entries, query) {
 			got = append(got, e.Name)
 		}
 		if strings.Join(got, " ") != want {
@@ -110,11 +110,37 @@ func TestTriggerSearch(t *testing.T) {
 		"matey":       "pirate",
 	} {
 		var names []string
-		for _, e := range Search(idx.Skills, func(e Entry) Entry { return e }, []string{query}) {
+		for _, e := range Search(idx.Skills, query) {
 			names = append(names, e.Name)
 		}
 		if strings.Join(names, " ") != want {
 			t.Errorf("Search(%q) = %v, want %s", query, names, want)
 		}
+	}
+}
+
+func TestSourceIsNeverStored(t *testing.T) {
+	repo := t.TempDir()
+	content := `{"version":1,"skills":[{"name":"a","description":"one","source":5}]}`
+	if err := os.WriteFile(filepath.Join(repo, FileName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(repo, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Skills[0].Source != "" {
+		t.Errorf("source was read from the index: %q", loaded.Skills[0].Source)
+	}
+	loaded.Skills[0].Source = "github.com/o/r"
+	if _, err := Save(repo, loaded); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(filepath.Join(repo, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "github.com/o/r") {
+		t.Errorf("source was written to the index:\n%s", saved)
 	}
 }

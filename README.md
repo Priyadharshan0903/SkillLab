@@ -82,7 +82,7 @@ agents: [claude-code]   # leave out to support every agent
 go test ./...
 ```
 
-Agent folders are defined in `internal/target/targets.json`. [Releasing](docs/releasing.md) explains how to publish a version.
+Agent folders are defined in `internal/target/target.go`. [Releasing](docs/releasing.md) explains how to publish a version.
 
 ## License
 

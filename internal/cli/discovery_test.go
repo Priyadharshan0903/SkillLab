@@ -6,12 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Priyadharshan0903/SkillLab/internal/index"
 )
 
 func TestSearchRanksTriggerAheadOfCatalog(t *testing.T) {
 	e, _ := catalogEnv(t)
 	e.ok("catalog", "--write")
-	var report struct{ Skills []listed }
+	var report struct{ Skills []index.Entry }
 	if err := json.Unmarshal([]byte(e.ok("search", "HELLO  skl", "--json")), &report); err != nil {
 		t.Fatal(err)
 	}

@@ -15,9 +15,8 @@ func TestApplyPreflightsAllInstallFolders(t *testing.T) {
 	var actions []Action
 	for _, agent := range []string{".claude", ".agents"} {
 		path := filepath.Join(root, agent, "skills", "demo")
-		actions = append(actions, Action{Kind: Installed, Skill: "demo", Path: path, from: src})
+		actions = append(actions, Action{Kind: Installed, Skill: "demo", Path: path, copyFrom: src})
 	}
-	// A file blocking the second skills directory also fails when run as root.
 	blocker := filepath.Join(root, ".agents", "skills")
 	if err := os.Mkdir(filepath.Dir(blocker), 0o755); err != nil {
 		t.Fatal(err)

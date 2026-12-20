@@ -1,4 +1,3 @@
-// Command skl installs agent skills from git repos into each project.
 package main
 
 import (

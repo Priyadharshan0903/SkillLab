@@ -1,5 +1,3 @@
-// Package skill reads skill folders: a SKILL.md with YAML frontmatter plus any
-// supporting files.
 package skill
 
 import (
@@ -15,97 +13,82 @@ import (
 )
 
 const (
-	// FileName is the file every skill folder must contain.
-	FileName = "SKILL.md"
-	// MarkerFile is written into each installed copy. Folders without it were
-	// not installed by skl and are never changed.
+	FileName   = "SKILL.md"
 	MarkerFile = ".skilllab-managed"
+
+	maxNameLength = 64
 )
 
-// Skill is the metadata of one skill folder.
+var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
 type Skill struct {
 	Name        string
 	Description string
 	Tags        []string
 	Triggers    []string
-	// Agents limits the skill to some agents. Empty means every agent.
-	Agents []string
-	Dir    string
+	Agents      []string
+	Text        string
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-
-// ValidateName rejects anything that isn't a plain kebab-case name. Names become
-// folder names, so this also keeps paths like "../x" out.
-func ValidateName(name string) error {
-	if len(name) > 64 || !nameRE.MatchString(name) {
-		return fmt.Errorf("invalid skill name %q: use lowercase letters, digits and single hyphens, 64 characters at most", name)
-	}
-	return nil
+type labels struct {
+	Tags     stringList `yaml:"tags"`
+	Triggers stringList `yaml:"triggers"`
+	Agents   stringList `yaml:"agents"`
 }
 
-// stringList accepts a YAML list or a comma-separated string.
+type frontmatter struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	labels      `yaml:",inline"`
+	Metadata    labels `yaml:"metadata"`
+}
+
 type stringList []string
 
-func (l *stringList) UnmarshalYAML(n *yaml.Node) error {
+func (l *stringList) UnmarshalYAML(node *yaml.Node) error {
 	var items []string
-	if n.Kind == yaml.ScalarNode {
-		items = strings.Split(n.Value, ",")
-	} else if err := n.Decode(&items); err != nil {
+	if node.Kind == yaml.ScalarNode {
+		items = strings.Split(node.Value, ",")
+	} else if err := node.Decode(&items); err != nil {
 		return err
 	}
-	for _, s := range items {
-		if s = strings.TrimSpace(s); s != "" {
-			*l = append(*l, s)
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			*l = append(*l, item)
 		}
 	}
 	return nil
 }
 
-type frontmatter struct {
-	Name        string     `yaml:"name"`
-	Description string     `yaml:"description"`
-	Tags        stringList `yaml:"tags"`
-	Triggers    stringList `yaml:"triggers"`
-	Agents      stringList `yaml:"agents"`
-	// Some skill hosts reject unknown top-level fields, so tags, triggers and agents may
-	// live under metadata instead.
-	Metadata struct {
-		Tags     stringList `yaml:"tags"`
-		Triggers stringList `yaml:"triggers"`
-		Agents   stringList `yaml:"agents"`
-	} `yaml:"metadata"`
+func ValidateName(name string) error {
+	if len(name) > maxNameLength || !namePattern.MatchString(name) {
+		return fmt.Errorf("invalid skill name %q: use lowercase letters, digits and single hyphens, 64 characters at most", name)
+	}
+	return nil
 }
 
-// Load reads and validates the skill in dir, whose folder must be named after it.
 func Load(dir string) (*Skill, error) {
-	s, err := Read(dir)
+	loaded, err := LoadFromAnyFolder(dir)
 	if err != nil {
 		return nil, err
 	}
-	if base := filepath.Base(dir); s.Name != base {
-		return nil, fmt.Errorf("%s: name %q must match its folder name %q", filepath.Join(dir, FileName), s.Name, base)
+	if folder := filepath.Base(dir); loaded.Name != folder {
+		return nil, fmt.Errorf("%s: name %q must match its folder name %q", filepath.Join(dir, FileName), loaded.Name, folder)
 	}
-	return s, nil
+	return loaded, nil
 }
 
-// Read is Load for a folder that may have any name.
-func Read(dir string) (*Skill, error) {
-	data, err := os.ReadFile(filepath.Join(dir, FileName))
+func LoadFromAnyFolder(dir string) (*Skill, error) {
+	path := filepath.Join(dir, FileName)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ParseFile(dir, data)
-}
-
-// ParseFile parses an already-read SKILL.md and attaches its source directory.
-func ParseFile(dir string, data []byte) (*Skill, error) {
-	s, err := parse(data)
+	parsed, err := parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, FileName), err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	s.Dir = dir
-	return s, nil
+	return parsed, nil
 }
 
 func parse(data []byte) (*Skill, error) {
@@ -113,37 +96,42 @@ func parse(data []byte) (*Skill, error) {
 	if err != nil {
 		return nil, err
 	}
-	var fm frontmatter
-	if err := yaml.Unmarshal(block, &fm); err != nil {
+	var fields frontmatter
+	if err := yaml.Unmarshal(block, &fields); err != nil {
 		return nil, fmt.Errorf("frontmatter is not valid YAML (put quotes around values that contain \": \"): %w", err)
 	}
-	if err := ValidateName(fm.Name); err != nil {
+	if err := ValidateName(fields.Name); err != nil {
 		return nil, err
 	}
-	s := &Skill{
-		Name:        fm.Name,
-		Description: strings.Join(strings.Fields(fm.Description), " "),
-		Tags:        append(fm.Tags, fm.Metadata.Tags...),
-		Triggers:    append(fm.Triggers, fm.Metadata.Triggers...),
-		Agents:      append(fm.Agents, fm.Metadata.Agents...),
-	}
-	if s.Description == "" {
+	description := strings.Join(strings.Fields(fields.Description), " ")
+	if description == "" {
 		return nil, errors.New("description is empty; agents use it to decide when to load the skill")
 	}
-	return s, nil
+	return &Skill{
+		Name:        fields.Name,
+		Description: description,
+		Tags:        append(fields.Tags, fields.Metadata.Tags...),
+		Triggers:    append(fields.Triggers, fields.Metadata.Triggers...),
+		Agents:      append(fields.Agents, fields.Metadata.Agents...),
+		Text:        string(data),
+	}, nil
 }
 
 func frontmatterBlock(data []byte) ([]byte, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	lines := strings.Split(string(data), "\n")
-	if strings.TrimRight(lines[0], " \t") != "---" {
+	if !isFence(lines[0]) {
 		return nil, errors.New("missing frontmatter: the first line must be ---")
 	}
 	for i, line := range lines[1:] {
-		if strings.TrimRight(line, " \t") == "---" {
+		if isFence(line) {
 			return []byte(strings.Join(lines[1:i+1], "\n")), nil
 		}
 	}
 	return nil, errors.New("frontmatter is never closed with ---")
+}
+
+func isFence(line string) bool {
+	return strings.TrimRight(line, " \t") == "---"
 }

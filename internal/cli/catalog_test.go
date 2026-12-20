@@ -133,19 +133,19 @@ func TestShowWithoutInstalling(t *testing.T) {
 
 func TestCatalogLimits(t *testing.T) {
 	entries := []index.Entry{{Name: "skilllab", Description: "Find skills."}, {Name: "review", Triggers: []string{"Go review", "go   review"}}}
-	desc, err := catalogDescription(entries)
+	desc, _, err := catalogDescription(entries)
 	if err != nil || strings.Count(desc, "→") != 1 {
 		t.Fatal(desc, err)
 	}
 	for _, bad := range []string{"bad] text", strings.Repeat("x", 81), "$(echo bad)"} {
 		entries[1].Triggers = []string{bad}
-		if _, err := catalogDescription(entries); err == nil {
+		if _, _, err := catalogDescription(entries); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
 	entries[1].Triggers = []string{"review"}
 	entries[0].Description = strings.Repeat("a", 1000)
-	if _, err := catalogDescription(entries); err == nil {
+	if _, _, err := catalogDescription(entries); err == nil {
 		t.Fatal("accepted oversized description")
 	}
 }

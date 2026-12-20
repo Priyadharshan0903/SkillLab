@@ -1,37 +1,50 @@
-// Package target installs skills into the folders each agent reads.
 package target
 
 import (
-	_ "embed"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 )
 
-//go:embed targets.json
-var targetsJSON []byte
+const (
+	ClaudeCode = "claude-code"
 
-// targets maps each agent to its skills folders: "project" is relative to the
-// project root, "global" to the home folder.
-var targets = func() map[string]struct{ Project, Global string } {
-	var t map[string]struct{ Project, Global string }
-	if err := json.Unmarshal(targetsJSON, &t); err != nil {
-		panic("targets.json: " + err.Error())
-	}
-	return t
-}()
+	claudeDirVariable = "CLAUDE_CONFIG_DIR"
+)
 
-const claudeDirEnv = "CLAUDE_CONFIG_DIR"
+var skillsFolders = map[string]string{
+	ClaudeCode: ".claude/skills",
+	"codex":    ".agents/skills",
+	"cursor":   ".agents/skills",
+}
 
-// ClaudeDir is where Claude Code keeps its settings, CLAUDE.md and global skills:
-// $CLAUDE_CONFIG_DIR when it is set, as it is for a second Claude account, else
-// .claude under home.
+type WantedSkill struct {
+	Dir    string
+	Source string
+	Agents []string
+}
+
+func (w WantedSkill) Supports(agent string) bool {
+	return len(w.Agents) == 0 || slices.Contains(w.Agents, agent)
+}
+
+type Folder struct {
+	Path   string
+	Agents []string
+	Wanted map[string]WantedSkill
+}
+
+func Agents() []string {
+	return slices.Sorted(maps.Keys(skillsFolders))
+}
+
 func ClaudeDir(home string) string {
-	dir := os.Getenv(claudeDirEnv)
+	dir := os.Getenv(claudeDirVariable)
 	switch {
 	case dir == "":
 		return filepath.Join(home, ".claude")
@@ -41,76 +54,49 @@ func ClaudeDir(home string) string {
 	return filepath.Clean(dir)
 }
 
-// Agents lists every agent skl can install into.
-func Agents() []string { return slices.Sorted(maps.Keys(targets)) }
-
-// Path is where an agent reads skills: under the project root, or under the home
-// folder for global skills.
-func Path(root string, global bool, agent string) string {
-	if global && agent == "claude-code" && os.Getenv(claudeDirEnv) != "" {
+func SkillsPath(root string, global bool, agent string) string {
+	if global && agent == ClaudeCode {
 		return filepath.Join(ClaudeDir(root), "skills")
 	}
-	rel := targets[agent].Project
-	if global {
-		rel = targets[agent].Global
-	}
-	return filepath.Join(root, filepath.FromSlash(rel))
+	return filepath.Join(root, filepath.FromSlash(skillsFolders[agent]))
 }
 
-// Folder is one skills folder on disk and the agents that read it.
-type Folder struct {
-	Path   string
-	Agents []string
-	// Want holds the skills that belong here, by name.
-	Want map[string]Wanted
-}
-
-// Wanted is a skill to install.
-type Wanted struct {
-	Dir    string   // folder in the source clone
-	Source string   // source ID
-	Agents []string // agents it supports; empty means all
-}
-
-// Folders returns every agent folder under root with the skills each should
-// hold. Agents that aren't enabled want nothing, so sync cleans up after an
-// agent is removed. Agents that read the same folder share one entry.
-func Folders(root string, global bool, enabled []string, skills map[string]Wanted) ([]*Folder, error) {
-	for _, a := range enabled {
-		if _, ok := targets[a]; !ok {
-			return nil, fmt.Errorf("unknown agent %q (known: %s); if a newer skl supports it, run: brew upgrade skl", a, strings.Join(Agents(), ", "))
+func Folders(root string, global bool, enabledAgents []string, skills map[string]WantedSkill) ([]*Folder, error) {
+	for _, agent := range enabledAgents {
+		if _, known := skillsFolders[agent]; !known {
+			return nil, fmt.Errorf("unknown agent %q (known: %s); if a newer skl supports it, run: brew upgrade skl", agent, strings.Join(Agents(), ", "))
 		}
 	}
-	byPath := map[string]*Folder{}
-	var out []*Folder
+	folderByPath := map[string]*Folder{}
+	var folders []*Folder
 	for _, agent := range Agents() {
-		path := realPath(Path(root, global, agent))
-		f := byPath[path]
-		if f == nil {
-			f = &Folder{Path: path, Want: map[string]Wanted{}}
-			byPath[path] = f
-			out = append(out, f)
+		path := resolveExistingLinks(SkillsPath(root, global, agent))
+		folder := folderByPath[path]
+		if folder == nil {
+			folder = &Folder{Path: path, Wanted: map[string]WantedSkill{}}
+			folderByPath[path] = folder
+			folders = append(folders, folder)
 		}
-		f.Agents = append(f.Agents, agent)
-		if !slices.Contains(enabled, agent) {
+		folder.Agents = append(folder.Agents, agent)
+		if !slices.Contains(enabledAgents, agent) {
 			continue
 		}
-		for name, w := range skills {
-			if len(w.Agents) == 0 || slices.Contains(w.Agents, agent) {
-				f.Want[name] = w
+		for name, wanted := range skills {
+			if wanted.Supports(agent) {
+				folder.Wanted[name] = wanted
 			}
 		}
 	}
-	return out, nil
+	return folders, nil
 }
 
-// realPath resolves symlinks in the part of path that exists.
-func realPath(path string) string {
-	if p, err := filepath.EvalSymlinks(path); err == nil {
-		return p
+func resolveExistingLinks(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
-	if _, err := os.Lstat(path); err == nil || filepath.Dir(path) == path {
+	parent := filepath.Dir(path)
+	if fileio.Exists(path) || parent == path {
 		return path
 	}
-	return filepath.Join(realPath(filepath.Dir(path)), filepath.Base(path))
+	return filepath.Join(resolveExistingLinks(parent), filepath.Base(path))
 }

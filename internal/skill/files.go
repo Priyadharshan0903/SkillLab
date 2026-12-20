@@ -12,153 +12,160 @@ import (
 	"strings"
 )
 
-type file struct {
-	rel  string // slash-separated
-	path string
-	exec bool
+var scriptExtensions = []string{
+	".sh", ".bash", ".zsh", ".fish", ".py", ".rb", ".pl", ".js", ".mjs", ".cjs", ".ts",
+	".php", ".lua", ".ps1", ".bat", ".cmd", ".applescript",
 }
 
-// files lists a skill's files in a stable order. It leaves out the files skl
-// adds to installed copies and clutter that appears from simply using a skill.
-func files(dir string) ([]file, error) {
-	var out []file
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+type skillFile struct {
+	relativePath string
+	path         string
+	executable   bool
+}
+
+func listFiles(dir string) ([]skillFile, error) {
+	var files []skillFile
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, path)
+		relativePath, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
-		switch {
-		case rel == ".":
+		if relativePath == "." {
 			return nil
-		case d.IsDir():
-			if d.Name() == ".git" || d.Name() == "__pycache__" {
+		}
+		if entry.IsDir() {
+			if isIgnoredFolder(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
-		case rel == MarkerFile, rel == ".gitignore", d.Name() == ".DS_Store", d.Name() == ".git":
+		}
+		if isIgnoredFile(relativePath) {
 			return nil
-		case !d.Type().IsRegular():
-			// A link could pull files from outside the skill, such as SSH keys,
-			// into a project.
+		}
+		if !entry.Type().IsRegular() {
 			return fmt.Errorf("%s is a symlink or special file; skills may only contain regular files", path)
 		}
-		info, err := d.Info()
+		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		out = append(out, file{rel: filepath.ToSlash(rel), path: path, exec: info.Mode()&0o111 != 0})
+		files = append(files, skillFile{
+			relativePath: filepath.ToSlash(relativePath),
+			path:         path,
+			executable:   info.Mode()&0o111 != 0,
+		})
 		return nil
 	})
-	return out, err
+	return files, err
 }
 
-// Hash identifies a skill's contents: file names, executable bits and bytes.
+func isIgnoredFolder(name string) bool {
+	return name == ".git" || name == "__pycache__"
+}
+
+func isIgnoredFile(relativePath string) bool {
+	name := filepath.Base(relativePath)
+	return relativePath == MarkerFile || relativePath == ".gitignore" || name == ".DS_Store" || name == ".git"
+}
+
 func Hash(dir string) (string, error) {
-	list, err := files(dir)
+	files, err := listFiles(dir)
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	for _, f := range list {
-		data, err := os.ReadFile(f.path)
+	hash := sha256.New()
+	for _, file := range files {
+		data, err := os.ReadFile(file.path)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(h, "%s\x00%t\x00%d\x00", f.rel, f.exec, len(data))
-		h.Write(data)
+		fmt.Fprintf(hash, "%s\x00%t\x00%d\x00", file.relativePath, file.executable, len(data))
+		hash.Write(data)
 	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// Files lists a skill's files, relative to its folder.
 func Files(dir string) ([]string, error) {
-	list, err := files(dir)
-	out := make([]string, len(list))
-	for i, f := range list {
-		out[i] = f.rel
+	files, err := listFiles(dir)
+	names := make([]string, len(files))
+	for i, file := range files {
+		names[i] = file.relativePath
 	}
-	return out, err
+	return names, err
 }
 
-// Place copies the skill in src to dst, replacing what is there. It builds the
-// copy in a temporary folder under staging and then swaps it in, so nobody sees
-// a half-written skill and a failure keeps the old one. staging must be on the
-// same disk as dst. finish, if set, can add files to the copy before the swap.
-func Place(src, dst, staging string, finish func(dir string) error) error {
-	tmp, err := os.MkdirTemp(staging, ".skilllab-tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	next, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
-	if err := Copy(src, next); err != nil {
-		return err
-	}
-	if finish != nil {
-		if err := finish(next); err != nil {
-			return err
-		}
-	}
-	moved := true
-	if err := os.Rename(dst, old); errors.Is(err, fs.ErrNotExist) {
-		moved = false
-	} else if err != nil {
-		return err
-	}
-	if err := os.Rename(next, dst); err != nil {
-		if moved {
-			err = errors.Join(err, os.Rename(old, dst))
-		}
-		return err
-	}
-	return nil
-}
-
-// Copy copies a skill's files from src into dst, which must not exist yet.
-func Copy(src, dst string) error {
-	list, err := files(src)
-	if err != nil {
-		return err
-	}
-	if err := os.Mkdir(dst, 0o755); err != nil {
-		return err
-	}
-	for _, f := range list {
-		data, err := os.ReadFile(f.path)
-		if err != nil {
-			return err
-		}
-		to := filepath.Join(dst, filepath.FromSlash(f.rel))
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			return err
-		}
-		mode := os.FileMode(0o644)
-		if f.exec {
-			mode = 0o755
-		}
-		if err := os.WriteFile(to, data, mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-var scriptExts = []string{".sh", ".bash", ".zsh", ".fish", ".py", ".rb", ".pl", ".js", ".mjs", ".cjs", ".ts", ".php", ".lua", ".ps1", ".bat", ".cmd", ".applescript"}
-
-// Scripts lists the files in a skill that an agent could run.
 func Scripts(dir string) ([]string, error) {
-	list, err := files(dir)
+	files, err := listFiles(dir)
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	for _, f := range list {
-		if f.exec || strings.HasPrefix(f.rel, "scripts/") || slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f.rel))) {
-			out = append(out, f.rel)
+	var scripts []string
+	for _, file := range files {
+		extension := strings.ToLower(filepath.Ext(file.relativePath))
+		if file.executable || strings.HasPrefix(file.relativePath, "scripts/") || slices.Contains(scriptExtensions, extension) {
+			scripts = append(scripts, file.relativePath)
 		}
 	}
-	return out, nil
+	return scripts, nil
+}
+
+func Replace(source, destination, stagingParent string, finish func(dir string) error) error {
+	staging, err := os.MkdirTemp(stagingParent, ".skilllab-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+
+	newCopy, oldCopy := filepath.Join(staging, "new"), filepath.Join(staging, "old")
+	if err := copyFiles(source, newCopy); err != nil {
+		return err
+	}
+	if finish != nil {
+		if err := finish(newCopy); err != nil {
+			return err
+		}
+	}
+
+	moveErr := os.Rename(destination, oldCopy)
+	if moveErr != nil && !errors.Is(moveErr, fs.ErrNotExist) {
+		return moveErr
+	}
+	if err := os.Rename(newCopy, destination); err != nil {
+		if moveErr == nil {
+			return errors.Join(err, os.Rename(oldCopy, destination))
+		}
+		return err
+	}
+	return nil
+}
+
+func copyFiles(source, destination string) error {
+	files, err := listFiles(source)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(destination, 0o755); err != nil {
+		return err
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file.path)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(destination, filepath.FromSlash(file.relativePath))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		mode := fs.FileMode(0o644)
+		if file.executable {
+			mode = 0o755
+		}
+		if err := os.WriteFile(path, data, mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }

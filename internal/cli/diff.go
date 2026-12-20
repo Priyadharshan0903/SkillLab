@@ -2,44 +2,48 @@ package cli
 
 import "strings"
 
-// diffLines shows what changes between two texts as "-" and "+" lines. Files here
-// are small, so a plain longest-common-subsequence is fast enough.
 func diffLines(oldText, newText string) string {
-	a, b := splitLines(oldText), splitLines(newText)
-	lcs := make([][]int, len(a)+1)
-	for i := range lcs {
-		lcs[i] = make([]int, len(b)+1)
+	oldLines, newLines := splitLines(oldText), splitLines(newText)
+	common := commonLineCounts(oldLines, newLines)
+
+	var diff strings.Builder
+	i, j := 0, 0
+	for i < len(oldLines) || j < len(newLines) {
+		switch {
+		case i < len(oldLines) && j < len(newLines) && oldLines[i] == newLines[j]:
+			i++
+			j++
+		case j == len(newLines) || (i < len(oldLines) && common[i+1][j] >= common[i][j+1]):
+			diff.WriteString("    - " + oldLines[i] + "\n")
+			i++
+		default:
+			diff.WriteString("    + " + newLines[j] + "\n")
+			j++
+		}
 	}
-	for i := len(a) - 1; i >= 0; i-- {
-		for j := len(b) - 1; j >= 0; j-- {
-			if a[i] == b[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
+	return diff.String()
+}
+
+func commonLineCounts(oldLines, newLines []string) [][]int {
+	counts := make([][]int, len(oldLines)+1)
+	for i := range counts {
+		counts[i] = make([]int, len(newLines)+1)
+	}
+	for i := len(oldLines) - 1; i >= 0; i-- {
+		for j := len(newLines) - 1; j >= 0; j-- {
+			if oldLines[i] == newLines[j] {
+				counts[i][j] = counts[i+1][j+1] + 1
 			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
+				counts[i][j] = max(counts[i+1][j], counts[i][j+1])
 			}
 		}
 	}
-	var out strings.Builder
-	i, j := 0, 0
-	for i < len(a) || j < len(b) {
-		switch {
-		case i < len(a) && j < len(b) && a[i] == b[j]:
-			i++
-			j++
-		case j == len(b) || (i < len(a) && lcs[i+1][j] >= lcs[i][j+1]):
-			out.WriteString("    - " + a[i] + "\n")
-			i++
-		default:
-			out.WriteString("    + " + b[j] + "\n")
-			j++
-		}
-	}
-	return out.String()
+	return counts
 }
 
-func splitLines(s string) []string {
-	if s == "" {
+func splitLines(text string) []string {
+	if text == "" {
 		return nil
 	}
-	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }

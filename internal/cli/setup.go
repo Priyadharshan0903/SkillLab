@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,18 +10,33 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Priyadharshan0903/SkillLab/examples"
-	"github.com/Priyadharshan0903/SkillLab/internal/config"
+	"github.com/Priyadharshan0903/SkillLab/internal/agentcfg"
+	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 	"github.com/Priyadharshan0903/SkillLab/internal/skill"
 	"github.com/Priyadharshan0903/SkillLab/internal/source"
 	"github.com/Priyadharshan0903/SkillLab/internal/target"
 )
 
-// metaSkill teaches agents to search the library with skl.
-const metaSkill = "skilllab"
+const librarySkill = "skilllab"
+
+type setupOptions struct {
+	hook          bool
+	claudeNote    bool
+	force         bool
+	dryRun        bool
+	yes           bool
+	sourceAddress string
+}
+
+type setupCheck struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	Path string `json:"path"`
+}
 
 func (a *app) setupCmd() *cobra.Command {
-	var force, hook, claudeMD, dryRun, show, uninstall, yes bool
-	var ref string
+	var options setupOptions
+	var show, uninstall bool
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Teach your agents to find skills in your library",
@@ -34,155 +48,200 @@ func (a *app) setupCmd() *cobra.Command {
 		Example: "  skl setup\n  skl setup --hook --claude-md\n  skl setup --hook --dry-run\n  skl setup --show\n  skl setup --uninstall",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if show {
-				return a.setupShow()
+			switch {
+			case show:
+				return a.showSetup()
+			case uninstall:
+				return a.uninstallSetup(options)
 			}
-			// --uninstall alone takes away everything setup added.
-			removeSkill := uninstall && !hook && !claudeMD
-			if removeSkill {
-				hook, claudeMD = true, true
-			}
-			if !uninstall {
-				if err := a.needSources(); err != nil {
-					return err
-				}
-			}
-			s, err := a.scope(true)
-			if err != nil {
-				return err
-			}
-			if !uninstall && len(s.agents) == 0 {
-				return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
-			}
-			if !uninstall && (hook || claudeMD) && !slices.Contains(s.agents, "claude-code") {
-				return errors.New("--hook and --claude-md are for Claude Code, which isn't turned on; run: skl agents --global claude-code " + strings.Join(s.agents, " "))
-			}
-
-			edits, err := a.agentEdits(hook, claudeMD, uninstall)
-			if err != nil {
-				return err
-			}
-			// Taking the skill away also needs a yes, and shows in the preview.
-			var skillGoes []fileChange
-			if removeSkill && slices.Contains(s.skills, metaSkill) {
-				skillGoes = a.skillFolders()
-			}
-			if dryRun {
-				changes := append(previewEdits(edits, "would be "), prefixed(skillGoes, "would be ")...)
-				a.print(map[string]any{"ok": true, "dry_run": true, "files": changes}, func() {
-					if len(changes) == 0 {
-						a.printf("Nothing to preview: --dry-run shows what --hook, --claude-md and --uninstall would change.\n")
-					}
-					a.printEdits(changes)
-				})
-				return nil
-			}
-			if (anyChanged(edits) || len(skillGoes) > 0) && !yes {
-				ok, err := a.confirmEdits(append(previewEdits(edits, "will be "), prefixed(skillGoes, "will be ")...))
-				if err != nil {
-					return err
-				}
-				if !ok && uninstall {
-					a.printf("Nothing removed.\n")
-					return nil
-				}
-				if !ok {
-					a.printf("Left your agent's files alone.\n")
-					edits = nil
-				}
-			}
-
-			if uninstall {
-				if err := a.applyEdits(edits); err != nil {
-					return err
-				}
-				if !removeSkill {
-					return a.report()
-				}
-				if i := slices.Index(s.skills, metaSkill); i >= 0 {
-					s.skills = slices.Delete(s.skills, i, i+1)
-					return a.change(s, []string{metaSkill}, force)
-				}
-				return a.report(newResult(s, nil))
-			}
-
-			// Find or add the skill before writing the agent's files, so a failure
-			// here (such as several libraries and no --source) leaves them alone.
-			created := false
-			if _, err := a.locate(metaSkill, s, ref); errors.Is(err, errNotFound) {
-				if created, err = a.createMetaSkill(ref); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			}
-			if !slices.Contains(s.skills, metaSkill) {
-				s.skills = append(s.skills, metaSkill)
-			}
-			// Plan the install too (it fails if two libraries have the skill), so
-			// nothing is written unless the skill can be installed.
-			if _, err := a.plan(s, []string{metaSkill}, force); err != nil {
-				return err
-			}
-			if err := a.applyEdits(edits); err != nil {
-				return err
-			}
-			if err := a.change(s, []string{metaSkill}, force); err != nil {
-				return err
-			}
-			if !a.json {
-				if created {
-					a.printf("Added %s to your library. To use it on your other machines, run: skl push\n", metaSkill)
-				}
-				a.printf("Start a new agent session to use it.\n")
-			}
-			return nil
+			return a.installSetup(options)
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "replace an installed copy even if it was edited")
-	cmd.Flags().BoolVar(&hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
-	cmd.Flags().BoolVar(&claudeMD, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what --hook, --claude-md and --uninstall would change, and change nothing")
+	cmd.Flags().BoolVar(&options.force, "force", false, "replace an installed copy even if it was edited")
+	cmd.Flags().BoolVar(&options.hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
+	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what --hook, --claude-md and --uninstall would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hook and the note")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "make the changes without asking")
-	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
+	cmd.Flags().BoolVarP(&options.yes, "yes", "y", false, "make the changes without asking")
+	cmd.Flags().StringVar(&options.sourceAddress, "source", "", "skills repo to use, if you have several")
 	for _, other := range []string{"dry-run", "uninstall", "hook", "claude-md", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
 	return cmd
 }
 
-// createMetaSkill adds the built-in skill to a library, and reports whether it
-// had to. It pulls first, because another machine may have published one already.
-func (a *app) createMetaSkill(ref string) (bool, error) {
-	var src config.Source
-	switch {
-	case ref != "":
-		var err error
-		if src, err = a.findSource(ref); err != nil {
-			return false, err
+func (a *app) installSetup(options setupOptions) error {
+	if err := a.requireSources(); err != nil {
+		return err
+	}
+	s := a.globalScope()
+	if err := checkSetupAgents(s.agents, options); err != nil {
+		return err
+	}
+	edits, err := a.planClaudeEdits(options, false)
+	if err != nil {
+		return err
+	}
+	changes := describeEdits(edits)
+	if options.dryRun {
+		a.previewChanges(changes)
+		return nil
+	}
+	confirmed, err := a.confirmChanges(changes, options.yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		a.printf("Left your agent's files alone.\n")
+		edits = nil
+	}
+
+	addedToLibrary, err := a.ensureLibrarySkill(s, options.sourceAddress)
+	if err != nil {
+		return err
+	}
+	s.addSkill(librarySkill)
+	if _, err := a.plan(s, []string{librarySkill}, options.force); err != nil {
+		return err
+	}
+	written, err := writeEdits(edits)
+	if err != nil {
+		return err
+	}
+	installed, err := a.installAndSave(s, []string{librarySkill}, options.force)
+	if err != nil {
+		return err
+	}
+	if err := a.reportWithFiles(written, installed); err != nil || a.json {
+		return err
+	}
+	if addedToLibrary {
+		a.printf("Added %s to your library. To use it on your other machines, run: skl push\n", librarySkill)
+	}
+	a.printf("Start a new agent session to use it.\n")
+	return nil
+}
+
+func checkSetupAgents(agents []string, options setupOptions) error {
+	if len(agents) == 0 {
+		return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
+	}
+	if (options.hook || options.claudeNote) && !slices.Contains(agents, target.ClaudeCode) {
+		return errors.New("--hook and --claude-md are for Claude Code, which isn't turned on; run: skl agents --global claude-code " + strings.Join(agents, " "))
+	}
+	return nil
+}
+
+func (a *app) uninstallSetup(options setupOptions) error {
+	removeEverything := !options.hook && !options.claudeNote
+	if removeEverything {
+		options.hook, options.claudeNote = true, true
+	}
+	s := a.globalScope()
+	edits, err := a.planClaudeEdits(options, true)
+	if err != nil {
+		return err
+	}
+	changes := describeEdits(edits)
+	if removeEverything && slices.Contains(s.skills, librarySkill) {
+		changes = append(changes, a.librarySkillRemovals(s.agents)...)
+	}
+	if options.dryRun {
+		a.previewChanges(changes)
+		return nil
+	}
+	confirmed, err := a.confirmChanges(changes, options.yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		a.printf("Nothing removed.\n")
+		return nil
+	}
+
+	written, err := writeEdits(edits)
+	if err != nil {
+		return err
+	}
+	if !removeEverything {
+		return a.reportWithFiles(written)
+	}
+	if !s.removeSkill(librarySkill) {
+		return a.reportWithFiles(written, newResult(s, nil))
+	}
+	removed, err := a.installAndSave(s, []string{librarySkill}, options.force)
+	if err != nil {
+		return err
+	}
+	return a.reportWithFiles(written, removed)
+}
+
+func (a *app) librarySkillRemovals(agents []string) []fileChange {
+	var removals []fileChange
+	seen := map[string]bool{}
+	for _, agent := range agents {
+		path := filepath.Join(target.SkillsPath(a.home, true, agent), librarySkill)
+		if !seen[path] && fileio.Exists(path) {
+			seen[path] = true
+			removals = append(removals, fileChange{Action: "removed", Path: path})
 		}
-	case len(a.machine.Sources) > 1:
-		return false, errors.New("you have several skills repos; choose one with --source")
-	default:
-		src = a.machine.Sources[0]
+	}
+	return removals
+}
+
+func (a *app) ensureLibrarySkill(s *scope, sourceAddress string) (added bool, err error) {
+	_, err = a.findSkillToAdd(librarySkill, s, sourceAddress)
+	if !errors.Is(err, errSkillNotFound) {
+		return false, err
+	}
+	src, err := a.chosenOrOnlySource(sourceAddress)
+	if err != nil {
+		return false, err
 	}
 	repo := a.sourceDir(src)
 	if err := a.git().Pull(repo); err != nil {
-		return false, fmt.Errorf("couldn't check whether your skills repo already has %s: %w", metaSkill, err)
+		return false, fmt.Errorf("couldn't check whether your skills repo already has %s: %w", librarySkill, err)
 	}
-	if _, ok := source.SkillDir(repo, metaSkill); ok {
+	if _, exists := source.SkillDir(repo, librarySkill); exists {
 		return false, nil
 	}
-	dir := filepath.Join(repo, "skills", metaSkill)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return false, err
+	path, err := createSkill(repo, librarySkill, examples.LibrarySkill)
+	if errors.Is(err, errSkillFolderExists) {
+		return false, fmt.Errorf("%s exists but has no %s; fix or delete it first", a.shortPath(filepath.Dir(path)), skill.FileName)
 	}
-	if err := os.Mkdir(dir, 0o755); errors.Is(err, os.ErrExist) {
-		return false, fmt.Errorf("%s exists but has no %s; fix or delete it first", a.short(dir), skill.FileName)
-	} else if err != nil {
-		return false, err
+	return err == nil, err
+}
+
+func (a *app) showSetup() error {
+	claudeDir := target.ClaudeDir(a.home)
+	settingsPath, notePath := claudeFilePaths(claudeDir)
+	settings, err := readFileIfExists(settingsPath)
+	if err != nil {
+		return err
 	}
-	return true, os.WriteFile(filepath.Join(dir, skill.FileName), examples.SkillLab, 0o644)
+	note, err := readFileIfExists(notePath)
+	if err != nil {
+		return err
+	}
+	claudeSkill := filepath.Join(target.SkillsPath(a.home, true, target.ClaudeCode), librarySkill, skill.FileName)
+	sharedSkill := filepath.Join(target.SkillsPath(a.home, true, "codex"), librarySkill, skill.FileName)
+	checks := []setupCheck{
+		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill},
+		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill},
+		{"session hook (--hook)", agentcfg.HasHook(settings), settingsPath},
+		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath},
+	}
+	allOK := !slices.ContainsFunc(checks, func(check setupCheck) bool { return !check.OK })
+	a.print(map[string]any{"ok": allOK, "claude_dir": claudeDir, "checks": checks}, func() {
+		a.printf("Claude Code folder: %s\n", a.shortPath(claudeDir))
+		for _, check := range checks {
+			mark := "[--]"
+			if check.OK {
+				mark = "[ok]"
+			}
+			a.printf("%s %s  %s\n", mark, check.Name, a.shortPath(check.Path))
+		}
+	})
+	return nil
 }

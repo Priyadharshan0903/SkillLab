@@ -10,11 +10,10 @@ import (
 	"testing"
 )
 
-// env is a throwaway machine: its own home folder, a skills repo and a project.
 type env struct {
 	t                   *testing.T
 	home, repo, project string
-	claude, codex       string // the project's skills folders
+	claude, codex       string
 	globalClaude        string
 }
 
@@ -30,8 +29,7 @@ func newEnv(t *testing.T) *env {
 	e.codex = filepath.Join(e.project, ".agents", "skills")
 	e.globalClaude = filepath.Join(e.home, ".claude", "skills")
 	t.Setenv("HOME", e.home)
-	t.Setenv("CLAUDE_CONFIG_DIR", "") // a developer's own setting must not leak in
-	// Tests never have a terminal, wherever they run, unless one says otherwise.
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	oldTerm := isTerminal
 	isTerminal = func() bool { return false }
 	t.Cleanup(func() { isTerminal = oldTerm })
@@ -95,7 +93,6 @@ func (e *env) read(path string) string {
 	return string(data)
 }
 
-// run executes skl and returns everything it printed and its exit code.
 func (e *env) run(args ...string) (string, int) {
 	var out bytes.Buffer
 	code := Run(args, &out, &out)
@@ -143,7 +140,6 @@ func TestAddSyncRemove(t *testing.T) {
 		t.Errorf("only .skilllab.json should show up in git, got %q", got)
 	}
 
-	// A second checkout gets the same skills from the file alone, from a subfolder.
 	other := filepath.Join(e.home, "code", "app2")
 	e.write(filepath.Join(other, ".skilllab.json"), e.read(filepath.Join(e.project, ".skilllab.json")))
 	e.git(other, "init", "--quiet")
@@ -170,14 +166,12 @@ func TestHandMadeSkillsAreNeverTouched(t *testing.T) {
 	e.write(mine, "my own")
 	e.write(filepath.Join(e.claude, "notes", "SKILL.md"), "also mine")
 
-	// The name is taken in one folder, so add changes nothing anywhere.
 	e.fails("skl didn't install it", "add", "go-review", "--force")
 	e.installed(e.codex)
 	if _, err := os.Stat(filepath.Join(e.project, ".skilllab.json")); err == nil {
 		t.Error("a failed add must not create .skilllab.json")
 	}
 
-	// sync installs what it can and reports the rest.
 	e.write(filepath.Join(e.project, ".skilllab.json"), `{"sources":["`+e.repo+`"],"agents":["claude-code"],"skills":["go-review","k8s-debug"]}`)
 	e.fails("Left alone: 1", "sync", "--force")
 	e.installed(e.claude, "go-review", "k8s-debug", "notes")
@@ -200,7 +194,7 @@ func TestEditedCopiesNeedForce(t *testing.T) {
 	if e.read(copied) != "edited" {
 		t.Fatal("the edit was lost")
 	}
-	e.installed(e.codex, "go-review") // remove must be all or nothing
+	e.installed(e.codex, "go-review")
 	e.ok("sync", "--force")
 	if !strings.Contains(e.read(copied), "Review Go changes.") {
 		t.Error("--force should restore the skill")
@@ -229,7 +223,7 @@ func TestUpdatePullsAndSyncs(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.fails("no installed skills were changed", "update")
-	e.ok("sync") // works offline
+	e.ok("sync")
 }
 
 func TestDroppingAnAgentCleansUp(t *testing.T) {
@@ -286,7 +280,6 @@ func TestSameNameInTwoSources(t *testing.T) {
 		t.Error("--source was ignored")
 	}
 	e.ok("add", "team-only")
-	// Bringing in the first repo would make go-review ambiguous.
 	e.fails("have a skill named", "add", "k8s-debug")
 	e.installed(e.claude, "go-review", "team-only")
 }
@@ -307,7 +300,7 @@ func TestNewAndIndex(t *testing.T) {
 	e := newEnv(t)
 	e.fails("no skills repo is set up", "list")
 	e.ok("init", "--repo", e.repo)
-	e.ok("init", "--repo", e.repo) // running it again is harmless
+	e.ok("init", "--repo", e.repo)
 	if out := e.ok("list"); !strings.Contains(out, "go-review") {
 		t.Errorf("list should work before index.json exists, got %q", out)
 	}
@@ -327,7 +320,7 @@ func TestNewAndIndex(t *testing.T) {
 func TestJSONOutput(t *testing.T) {
 	e := newEnv(t)
 	for _, args := range [][]string{
-		{"list"}, {"bogus"}, {"init"}, {"init", "--nope"}, // failures
+		{"list"}, {"bogus"}, {"init"}, {"init", "--nope"},
 		{"init", "--repo", e.repo}, {"list"}, {"search", "nothing-like-this"}, {"add", "go-review"},
 		{"sync"}, {"update"}, {"remove", "go-review"}, {"index"}, {"import", filepath.Join(e.repo, "skills", "k8s-debug")}, {"new", "x"}, {"push"},
 	} {
@@ -353,7 +346,6 @@ func TestEmptySkillsRepo(t *testing.T) {
 	e.ok("update")
 	e.fails("skill not found", "add", "go-review")
 
-	// The first push arrives with an ordinary update.
 	e.git(e.repo, "push", "--quiet", empty, "HEAD:refs/heads/main")
 	e.ok("update")
 	e.ok("add", "go-review")
@@ -365,7 +357,6 @@ func TestEmptySkillsRepo(t *testing.T) {
 	e.fails("git pull failed", "update")
 }
 
-// remote makes a bare copy of the skills repo to push to, and sets it up.
 func (e *env) remote() (bare, clone string) {
 	e.t.Helper()
 	bare = filepath.Join(filepath.Dir(e.repo), "remote.git")
@@ -380,11 +371,10 @@ func (e *env) remote() (bare, clone string) {
 func TestImportAndPush(t *testing.T) {
 	e := newEnv(t)
 	bare, clone := e.remote()
-	// The folder name differs from the skill's name, which is what counts.
 	mine := filepath.Join(e.home, "old", "Some Folder")
 	e.write(filepath.Join(mine, "SKILL.md"), "---\nname: mine\ndescription: My skill.\n---\n")
 	e.write(filepath.Join(mine, "scripts", "run.sh"), "echo hi\n")
-	e.write(filepath.Join(mine, ".gitignore"), "*\n") // must not hide the skill from git
+	e.write(filepath.Join(mine, ".gitignore"), "*\n")
 
 	if out := e.ok("import", mine); !strings.Contains(out, "added") || !strings.Contains(out, "scripts/run.sh") {
 		t.Errorf("import = %q", out)
@@ -468,7 +458,6 @@ func TestPushFromTwoMachines(t *testing.T) {
 	e.commit(other)
 	e.git(other, "push", "--quiet")
 
-	// Both sides have their own index.json; the generated file must not block this.
 	e.ok("index")
 	e.ok("push", "-m", "Add from-a")
 	var idx struct{ Skills []struct{ Name string } }
@@ -479,7 +468,6 @@ func TestPushFromTwoMachines(t *testing.T) {
 		t.Errorf("the pushed index should list all 4 skills, got %v", idx.Skills)
 	}
 
-	// A commit that couldn't be pushed goes out next time.
 	if err := os.Rename(bare, bare+"-gone"); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +510,6 @@ func TestAgents(t *testing.T) {
 	e.ok("add", "go-review")
 	file := filepath.Join(e.project, ".skilllab.json")
 
-	// Cursor and Codex share a folder, so it stays until neither is used.
 	e.ok("agents", "cursor", "claude-code", "cursor")
 	e.installed(e.codex, "go-review")
 	e.ok("agents", "claude-code")
@@ -546,7 +533,6 @@ func TestAgents(t *testing.T) {
 		}
 	}
 
-	// Nothing changes if the name is wrong or an edited copy would be lost.
 	before := e.read(file)
 	e.fails("unknown agent", "agents", "curser")
 	e.write(filepath.Join(e.codex, "go-review", "SKILL.md"), "edited")
@@ -556,7 +542,6 @@ func TestAgents(t *testing.T) {
 		t.Error("a failed change must not be saved")
 	}
 
-	// The global choice is also the default for new projects.
 	e.ok("agents", "--global", "claude-code")
 	other := filepath.Join(e.home, "code", "app2")
 	e.git(other, "init", "--quiet")
@@ -575,7 +560,6 @@ func TestSecretsAreNotPublished(t *testing.T) {
 	e.fails(".env: this kind of file", "import", mine)
 	e.installed(filepath.Join(clone, "skills"), "go-review", "k8s-debug")
 
-	// Copied into the library by hand, so import never saw it.
 	before := e.git(bare, "rev-parse", "HEAD")
 	e.write(filepath.Join(clone, "skills", "k8s-debug", ".env"), "TOKEN=hunter2\n")
 	e.fails("k8s-debug/.env", "push")
@@ -612,7 +596,7 @@ func TestStatusReadOnly(t *testing.T) {
 			if row.LastChanged == "" {
 				t.Fatal(out)
 			}
-			got = append(got, row.Status)
+			got = append(got, string(row.Status))
 		}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatal(out)
