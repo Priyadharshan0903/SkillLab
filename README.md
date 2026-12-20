@@ -21,6 +21,9 @@ skl init --repo github.com/you/my-skills   # once per machine
 cd your-project
 skl search review
 skl add go-code-review
+skl status            # compare installed copies with GitHub
+skl status --all      # include other known projects
+skl update --all      # pull once and sync those projects
 ```
 
 `skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
@@ -33,6 +36,10 @@ skl push
 ```
 
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.
+
+## Help an agent discover a skill
+
+Add `metadata.triggers` to selected skills and preview their phrases with `skl catalog`. The [discovery guide](docs/cli.md#skl-catalog) explains how to refresh the global SkillLab description. Agents can read a skill without installing it with `skl show <name> --json`.
 
 ## Skills repo layout
 
@@ -53,7 +60,7 @@ agents: [claude-code]   # leave out to support every agent
 ---
 ```
 
-`skl list` and `skl search` read `index.json`. `skl push` keeps it up to date.
+`skl list` and `skl search` read `index.json`. Search also reads local skill text and tolerates common typos. `skl push` keeps it up to date.
 
 ## Safety
 

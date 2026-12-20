@@ -230,3 +230,21 @@ func (g Git) run(dir string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
+
+// LastChange returns the committer date of the last change anywhere in a skill.
+func (g Git) LastChange(dir, name string) (string, error) {
+	date, err := g.run(dir, "log", "-1", "--format=%cI", "HEAD", "--", "skills/"+name)
+	if err != nil {
+		// A newly initialized skills repo can have no commits yet.
+		if refs, e := g.run(dir, "for-each-ref", "--count=1"); e == nil && refs == "" {
+			return "", nil
+		}
+	}
+	return date, err
+}
+
+// SkillModified checks for uncommitted changes without refreshing the index.
+func (g Git) SkillModified(dir, name string) (bool, error) {
+	out, err := g.run(dir, "--no-optional-locks", "status", "--porcelain", "--", "skills/"+name)
+	return out != "", err
+}

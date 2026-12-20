@@ -585,3 +585,161 @@ func TestSecretsAreNotPublished(t *testing.T) {
 		t.Error("--allow-secrets should push the file")
 	}
 }
+
+func TestStatusReadOnly(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	e.ok("add", "-g", "k8s-debug")
+	e.skill(e.repo, "go-review", "Published revision.")
+	e.commit(e.repo)
+	edited := filepath.Join(e.claude, "go-review", "SKILL.md")
+	e.write(edited, "my edits")
+	check := func(want ...string) {
+		t.Helper()
+		var report struct{ Skills []skillStatus }
+		out := e.ok("status", "--json")
+		if err := json.Unmarshal([]byte(out), &report); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, row := range report.Skills {
+			if row.LastChanged == "" {
+				t.Fatal(out)
+			}
+			got = append(got, row.Status)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatal(out)
+		}
+	}
+	check("up_to_date", "up_to_date", "edited", "out_of_date")
+	if e.read(edited) != "my edits" {
+		t.Fatal("overwrote edits")
+	}
+	if out := e.ok("list"); strings.Contains(out, "Published revision") {
+		t.Fatal("changed local repo")
+	}
+	if err := os.RemoveAll(filepath.Join(e.codex, "go-review")); err != nil {
+		t.Fatal(err)
+	}
+	check("up_to_date", "up_to_date", "edited", "missing")
+	e.write(filepath.Join(e.codex, "go-review", "SKILL.md"), "mine")
+	check("up_to_date", "up_to_date", "edited", "unmanaged")
+	if err := os.RemoveAll(filepath.Join(e.repo, "skills", "k8s-debug")); err != nil {
+		t.Fatal(err)
+	}
+	e.commit(e.repo)
+	check("missing_remote", "missing_remote", "edited", "unmanaged")
+}
+
+func TestAllProjects(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	other := filepath.Join(e.home, "other")
+	e.git(other, "init", "--quiet")
+	t.Chdir(other)
+	e.ok("add", "go-review")
+	e.skill(e.repo, "go-review", "New revision.")
+	e.commit(e.repo)
+	e.ok("update")
+	path := filepath.Join(e.claude, "go-review", "SKILL.md")
+	if strings.Contains(e.read(path), "New revision") {
+		t.Fatal("updated unrelated project")
+	}
+	if out := e.ok("status", "--all"); strings.Count(out, "out of date") != 2 || strings.Count(out, "up to date") != 2 {
+		t.Fatal(out)
+	}
+	e.ok("update", "--all")
+	if !strings.Contains(e.read(path), "New revision") {
+		t.Fatal("skipped known project")
+	}
+	if err := os.RemoveAll(e.project); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("update", "--all")
+	if _, err := os.Stat(e.project); !os.IsNotExist(err) {
+		t.Fatal("recreated deleted project")
+	}
+}
+
+func TestSearchBodyAndTypos(t *testing.T) {
+	e := newEnv(t)
+	path := filepath.Join(e.repo, "skills", "go-review", "SKILL.md")
+	e.write(path, e.read(path)+"Inspect goroutines privately.\n")
+	e.commit(e.repo)
+	e.ok("init", "--repo", e.repo)
+	for _, q := range []string{"goroutines", "goroutiens", "goroutnes", "goroutiness", "goroutinas", "golang"} {
+		out := e.ok("search", q, "--json")
+		if !strings.Contains(out, "go-review") || strings.Contains(out, "privately") {
+			t.Errorf("%q: %s", q, out)
+		}
+	}
+	if out := e.ok("search", "kubernetes"); !strings.Contains(out, "k8s-debug") {
+		t.Fatal(out)
+	}
+}
+
+func TestStatusUnpublished(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	local, err := filepath.Glob(filepath.Join(e.home, ".skilllab", "sources", "local", "*"))
+	if err != nil || len(local) != 1 {
+		t.Fatal(local, err)
+	}
+	e.skill(local[0], "go-review", "Unpublished draft.")
+	e.ok("sync")
+	if out := e.ok("status"); strings.Count(out, "unpublished") != 2 {
+		t.Fatal(out)
+	}
+}
+
+func TestStatusPendingRemovals(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "go-review")
+	e.write(filepath.Join(e.claude, "go-review", "SKILL.md"), "my edits")
+	e.write(filepath.Join(e.project, ".skilllab.json"), "{}")
+	out := e.ok("status", "--all", "--json")
+	if !strings.Contains(out, "pending_removal") || !strings.Contains(out, "edited") {
+		t.Fatal(out)
+	}
+}
+
+func TestUpdateRejectsSharedGlobalFolder(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "-g", "go-review")
+	e.write(filepath.Join(e.project, ".skilllab.json"), "{}")
+	if err := firstError(os.MkdirAll(filepath.Dir(e.claude), 0755), os.Symlink(e.globalClaude, e.claude)); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("shared skills folder", "update", "--all")
+	e.installed(e.globalClaude, "go-review")
+}
+
+func TestUpdatePlansAllScopesBeforeInstalling(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("add", "-g", "go-review")
+	e.skill(e.repo, "go-review", "new revision")
+	e.commit(e.repo)
+	e.write(filepath.Join(e.project, ".skilllab.json"), `{"skills":["missing"]}`)
+	e.fails("skill not found", "update", "--all")
+	if strings.Contains(e.read(filepath.Join(e.globalClaude, "go-review", "SKILL.md")), "new revision") {
+		t.Fatal("partial update")
+	}
+}
+
+func TestAllRejectsExternalProjectSkills(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.write(filepath.Join(e.project, ".skilllab.json"), "{}")
+	other := filepath.Join(e.home, "elsewhere")
+	if err := firstError(os.MkdirAll(other, 0755), os.MkdirAll(filepath.Dir(e.codex), 0755), os.Symlink(other, e.codex)); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("outside the project", "update", "--all")
+}
