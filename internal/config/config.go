@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ProjectFile is committed in each project.
@@ -123,6 +124,9 @@ func ReadJSON(path string, v any, strict bool) error {
 		dec.DisallowUnknownFields()
 	}
 	if err := dec.Decode(v); err != nil {
+		if strings.Contains(err.Error(), "unknown field") {
+			return fmt.Errorf("%s: %w; check its spelling, or if a newer skl wrote this file, run: brew upgrade skl", path, err)
+		}
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {

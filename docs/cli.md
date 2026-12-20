@@ -28,23 +28,34 @@ A skill lives in up to three places:
 
 ## First-time setup
 
-You need git, Go, and a git repo for your skills. It can be empty, and should be private if your skills are personal.
+You need [Homebrew](https://brew.sh), and a git repo for your skills. The repo can be empty, and should be private if your skills are personal.
 
 ```sh
-git clone git@github.com:Priyadharshan0903/SkillLab.git
-cd SkillLab
-go install ./cmd/skl
+brew install priyadharshan0903/tap/skl
 skl init --repo github.com/you/my-skills
 skl list
 ```
 
-If your terminal can't find `skl`, add Go's bin folder to your `PATH` in `~/.zshrc`:
+Do the same on each machine.
+
+### Build it yourself
+
+With Go installed, run `go install ./cmd/skl` in a clone of the SkillLab repo. If your terminal can't find `skl`, add Go's bin folder to your `PATH` in `~/.zshenv`:
 
 ```sh
-export PATH="$(go env GOPATH)/bin:$PATH"
+export PATH="$PATH:$HOME/go/bin"
 ```
 
-Do the same on each machine.
+If you switch to Homebrew later, delete `~/go/bin/skl`, or your terminal may keep using the old copy.
+
+### Upgrade skl
+
+```sh
+brew upgrade skl
+skl --version
+```
+
+Upgrade every machine, because an older `skl` can't read a project file that uses newer settings. This upgrades `skl` itself. To upgrade your skills, use `skl update`.
 
 ## Common tasks
 
@@ -330,7 +341,8 @@ A `.skilllab.json` looks like this:
 | `a skill with this name is already there and skl didn't install it` | Move or delete that folder, then try again. |
 | `your skills repo already has a different <name>` | Use `skl import --force` to replace it, or change the `name` in your `SKILL.md`. |
 | `these files look like they hold secrets` | Delete the files named, or use `--allow-secrets` if they are safe to share. If a secret was already pushed, replace it with a new one. |
-| `unknown agent` | Use a name from [Agents](#agents). |
+| `unknown field` | Fix the spelling in the file named. If a newer `skl` wrote it, run `brew upgrade skl`. |
+| `unknown agent` | Use a name from [Agents](#agents). If it was added in a newer `skl`, run `brew upgrade skl`. |
 | `have a skill named` | Two of your repos have this skill. Choose one with `skl add <name> --source <repo>`. |
 | `is not set up on this machine` | The project uses a skills repo you haven't added. If you trust it, run the `skl init` command shown. |
 | `no .skilllab.json here` | Go to the project folder, or add its first skill with `skl add <name>`. |

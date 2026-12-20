@@ -743,3 +743,27 @@ func TestAllRejectsExternalProjectSkills(t *testing.T) {
 	}
 	e.fails("outside the project", "update", "--all")
 }
+
+func TestNewerProjectFile(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	file := filepath.Join(e.project, ".skilllab.json")
+	for _, content := range []string{
+		`{"sources":["` + e.repo + `"],"agents":["claude-code"],"skills":[],"pins":{}}`,
+		`{"sources":["` + e.repo + `"],"agents":["future-agent"],"skills":["go-review"]}`,
+	} {
+		e.write(file, content)
+		e.fails("brew upgrade skl", "sync")
+	}
+}
+
+func TestVersion(t *testing.T) {
+	newEnv(t)
+	old := releaseVersion
+	t.Cleanup(func() { releaseVersion = old })
+	releaseVersion = "1.2.3"
+	var out bytes.Buffer
+	if code := Run([]string{"--version"}, &out, &out); code != 0 || out.String() != "skl 1.2.3\n" {
+		t.Errorf("exit %d, output %q", code, out.String())
+	}
+}

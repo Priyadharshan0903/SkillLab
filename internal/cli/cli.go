@@ -57,6 +57,7 @@ func (a *app) root() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "skl",
 		Short:         "Install agent skills from your own git repo, per project",
+		Version:       version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(*cobra.Command, []string) (err error) {
@@ -73,6 +74,7 @@ func (a *app) root() *cobra.Command {
 			return err
 		},
 	}
+	root.SetVersionTemplate("skl {{.Version}}\n")
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print machine-readable JSON")
 	root.AddCommand(
 		a.initCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),

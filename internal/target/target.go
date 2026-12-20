@@ -59,7 +59,7 @@ type Wanted struct {
 func Folders(root string, global bool, enabled []string, skills map[string]Wanted) ([]*Folder, error) {
 	for _, a := range enabled {
 		if _, ok := targets[a]; !ok {
-			return nil, fmt.Errorf("unknown agent %q (known: %s)", a, strings.Join(Agents(), ", "))
+			return nil, fmt.Errorf("unknown agent %q (known: %s); if a newer skl supports it, run: brew upgrade skl", a, strings.Join(Agents(), ", "))
 		}
 	}
 	byPath := map[string]*Folder{}
