@@ -24,6 +24,7 @@ SkillLab keeps every agent skill in one git repo and installs only the skills ea
 
 - No server, login or website until the CLI is proven (stage 4).
 - No skill marketplace or sharing between users.
+- No copies of Anthropic's or other people's skills. The library holds only skills we create, because a copy would not get the original's updates.
 
 ## Architecture
 
@@ -204,6 +205,18 @@ Stage 1 starts on Sunday 20 December on the personal Mac, and the goal for the f
 - [ ] Starter `template/` repo and a README with the architecture diagram
 - [ ] Hand it to your friend and watch the first install without helping
 
+**Next: before stage 2**
+
+- [ ] Merge the `cursor-and-secrets` branch: Cursor support, `skl agents` and the secrets check
+- [ ] Write `skl status`: check GitHub without changing anything, and show for each skill whether it is up to date, out of date, or edited here, and when it last changed
+- [ ] Have the `skilllab` skill run `skl status` before it adds or changes skills
+- [ ] Find a way to update every project on a Mac, because `skl update` covers only global skills and the current project
+- [ ] Improve `skl search`: rank results, handle similar words and typos, and search the full SKILL.md
+- [ ] Test that an agent searches the library without being told to
+- [ ] Make sure agents can find `skl`: add its folder to `~/.zshenv`, because some apps don't load `~/.zshrc`
+- [ ] Decide how to clear out skills that pile up in a project
+- [ ] Choose one home for `english-coach`, `kubernetes-daily-lessons` and `rust-daily-lessons`: claude.ai or the library, not both
+
 **Done when**
 
 - Both Macs produce the same `.claude/skills` folder from one `.skilllab.json`.
@@ -229,3 +242,4 @@ The biggest risk is security: skills are instructions and scripts that an agent 
 - [ ] Does Claude Code’s plugin marketplace already cover part of this?
 - [ ] Open-source the CLI and keep the service private, or keep both private?
 - [ ] Product name: keep SkillLab or pick another?
+- [ ] Pending: how to get skills into Claude Desktop and ChatGPT without making ZIP files by hand
