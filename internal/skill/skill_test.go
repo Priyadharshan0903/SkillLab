@@ -121,3 +121,37 @@ func write(t *testing.T, path, content string, mode os.FileMode) {
 		t.Fatal(err)
 	}
 }
+
+func TestSecrets(t *testing.T) {
+	dir := t.TempDir()
+	body := strings.Repeat("Ab1", 30)
+	for name, content := range map[string]string{
+		// Safe: samples, documentation and ordinary files.
+		"SKILL.md":         "Set AKIAIOSFODNN7EXAMPLE, ghp_xxx or -----BEGIN PRIVATE KEY-----\n...\n",
+		".env.example":     "TOKEN=\n",
+		"assets/logo.png":  "\x89PNG\x00",
+		"references/id.md": "id_rsa",
+		// Not safe.
+		".env":               "A=1",
+		"config/.ENV.local":  "A=1",
+		"keys/id_ed25519":    "x",
+		"keys/server.pem":    "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n" + body + "\n",
+		"scripts/deploy.sh":  "TOKEN=ghp_" + body,
+		"scripts/upload.py":  "key = 'AKIA" + "ABCDEFGHIJKLMNOP'",
+		"references/call.md": "x-api-key: sk-ant-api03-" + body,
+	} {
+		write(t, filepath.Join(dir, filepath.FromSlash(name)), content, 0o644)
+	}
+	found, err := Secrets(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range found {
+		got = append(got, s.File)
+	}
+	want := ".env config/.ENV.local keys/id_ed25519 keys/server.pem references/call.md scripts/deploy.sh scripts/upload.py"
+	if strings.Join(got, " ") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, " "), want)
+	}
+}

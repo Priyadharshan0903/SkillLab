@@ -76,7 +76,7 @@ func (a *app) root() *cobra.Command {
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print machine-readable JSON")
 	root.AddCommand(
 		a.initCmd(), a.listCmd(), a.searchCmd(),
-		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(),
+		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.agentsCmd(),
 		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(),
 	)
 	return root

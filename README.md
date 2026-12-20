@@ -1,6 +1,6 @@
 # SkillLab
 
-Keep all your agent skills in one git repo, and install only the ones each project needs. Works with Claude Code and Codex.
+Keep all your agent skills in one git repo, and install only the ones each project needs. Works with Claude Code, Codex and Cursor.
 
 `skl` is a command-line tool that uses your own `git`. There is no server, and it never stores credentials.
 
@@ -23,7 +23,7 @@ skl search review
 skl add go-code-review
 ```
 
-`skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` and `.agents/skills`. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
+`skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 
 To add to your library:
 
@@ -60,6 +60,7 @@ agents: [claude-code]   # leave out to support every agent
 - `skl` only changes folders it installed, which contain a `.skilllab-managed` file. Even `--force` never touches other skills.
 - If you edit an installed copy, `skl` leaves it alone and tells you. Use `--force` to replace it.
 - `skl` never runs a skill's scripts. It lists them when it installs a skill, so you can read them first.
+- `skl import` and `skl push` stop if a file looks like it holds a secret, such as `.env` or a private key.
 - It only uses skills repos you set up with `skl init`, whatever a project's `.skilllab.json` asks for.
 
 ## Develop

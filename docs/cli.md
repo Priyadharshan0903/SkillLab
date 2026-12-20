@@ -3,6 +3,8 @@
 - [How it fits together](#how-it-fits-together)
 - [First-time setup](#first-time-setup)
 - [Common tasks](#common-tasks)
+- [Agents](#agents)
+- [What gets pushed](#what-gets-pushed)
 - [Commands](#commands)
 - [Files skl uses](#files-skl-uses)
 - [Fixing errors](#fixing-errors)
@@ -13,7 +15,7 @@ A skill lives in up to three places:
 
 1. **Your skills repo on GitHub** is the library. It holds every skill.
 2. **A clone in `~/.skilllab`** is this machine's copy of the library.
-3. **A project** has only the skills you added to it, in `.claude/skills` for Claude Code and `.agents/skills` for Codex.
+3. **A project** has only the skills you added to it, in `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor.
 
 | To go | Use |
 | --- | --- |
@@ -92,7 +94,7 @@ skl push
 skl update
 ```
 
-`skl update` brings the copy for your other agent up to date too.
+`skl update` brings the copies for your other agents up to date too.
 
 ### Get the latest version of everything
 
@@ -113,6 +115,49 @@ Global skills are set per machine, so run this on each one.
 ### Delete a skill from the library
 
 There is no command for this yet. Remove it from the projects that use it, delete its folder from `skills/` in the clone, then run `skl push`. `skl init --repo <url>` prints where the clone is, and is safe to run again.
+
+## Agents
+
+| Agent | Name in `skl` | Project skills | Global skills |
+| --- | --- | --- | --- |
+| Claude Code | `claude-code` | `.claude/skills` | `~/.claude/skills` |
+| Codex | `codex` | `.agents/skills` | `~/.agents/skills` |
+| Cursor | `cursor` | `.agents/skills` | `~/.agents/skills` |
+
+New projects use all three unless you choose otherwise:
+
+```sh
+skl agents                      # show what this project uses
+skl agents claude-code cursor   # use exactly these
+skl agents --global claude-code codex cursor
+```
+
+`--global` sets the agents for your global skills, and the default for new projects. Projects that already have a `.skilllab.json` keep their own list.
+
+Codex and Cursor share a folder, so turning on either one makes the skills visible to both. Cursor also reads `.claude/skills`.
+
+## What gets pushed
+
+`skl push` sends each skill's whole folder, plus `index.json`. Only `SKILL.md` is required.
+
+```
+my-skill/
+  SKILL.md        required
+  references/     documents the agent reads when it needs them
+  scripts/        code the agent can run
+  assets/         images, templates and other files
+```
+
+Other files and folders are fine too, including hidden ones such as `.index.md`.
+
+| Files | What happens |
+| --- | --- |
+| `.DS_Store`, `__pycache__` | Left out |
+| A `.gitignore` at the top of the skill | Left out by `skl import` |
+| Symlinks | `skl` stops, because a link could pull in files from outside the skill |
+| `.env`, SSH keys, files containing private keys or known access tokens | `skl` stops and names the file |
+
+Sample files such as `.env.example` are allowed. The secrets check catches common mistakes, not every secret, so still read the file list that `skl import` prints. If a file is safe to share, pass `--allow-secrets`.
 
 ## Commands
 
@@ -164,6 +209,15 @@ Makes the installed skills match `.skilllab.json`: installs what is missing, upd
 
 Pulls every skills repo, then syncs your global skills and the current project. `--force` works as it does for `skl sync`.
 
+### `skl agents [name]...`
+
+Shows which agents get this project's skills. With names, uses exactly those agents, then installs or removes copies to match. See [Agents](#agents).
+
+| Option | Meaning |
+| --- | --- |
+| `--global`, `-g` | Use your global skills, and the default for new projects |
+| `--force` | Replace or remove installed copies even if you edited them |
+
 ### `skl new <name>`
 
 Creates `skills/<name>/SKILL.md` in your library. Names use lowercase letters, digits and hyphens, such as `go-code-review`.
@@ -172,7 +226,10 @@ Creates `skills/<name>/SKILL.md` in your library. Names use lowercase letters, d
 
 Copies skill folders into your library. The skill is named by the `name` in its `SKILL.md`, whatever the folder is called. Check the files it lists before you push them.
 
-Use `--force` to replace a different skill that has the same name.
+| Option | Meaning |
+| --- | --- |
+| `--force` | Replace a different skill that has the same name |
+| `--allow-secrets` | Import files even if they look like credentials |
 
 ### `skl push`
 
@@ -180,7 +237,10 @@ Pulls, rebuilds `index.json`, then commits and pushes your library.
 
 It commits only `skills/` and `index.json`. If any skill is broken, it stops before committing anything.
 
-Use `-m "message"` to write the commit message yourself.
+| Option | Meaning |
+| --- | --- |
+| `-m "message"` | Write the commit message yourself |
+| `--allow-secrets` | Push files even if they look like credentials |
 
 ### `skl index [path]`
 
@@ -200,12 +260,12 @@ Rebuilds `index.json` without committing. You rarely need it, because `skl push`
 | `~/.skilllab/config.json` | This machine's skills repos and global skills |
 | `~/.skilllab/sources/` | Clones of your skills repos |
 
-To install for one agent only, edit `agents` in `.skilllab.json` and run `skl sync`:
+A `.skilllab.json` looks like this:
 
 ```json
 {
   "sources": ["github.com/you/my-skills"],
-  "agents": ["claude-code"],
+  "agents": ["claude-code", "codex", "cursor"],
   "skills": ["go-code-review"]
 }
 ```
@@ -221,6 +281,8 @@ To install for one agent only, edit `agents` in `.skilllab.json` and run `skl sy
 | `edited since it was installed` | Keep your edits with `skl import --force <folder>`, or drop them with `skl sync --force`. |
 | `a skill with this name is already there and skl didn't install it` | Move or delete that folder, then try again. |
 | `your skills repo already has a different <name>` | Use `skl import --force` to replace it, or change the `name` in your `SKILL.md`. |
+| `these files look like they hold secrets` | Delete the files named, or use `--allow-secrets` if they are safe to share. If a secret was already pushed, replace it with a new one. |
+| `unknown agent` | Use a name from [Agents](#agents). |
 | `have a skill named` | Two of your repos have this skill. Choose one with `skl add <name> --source <repo>`. |
 | `is not set up on this machine` | The project uses a skills repo you haven't added. If you trust it, run the `skl init` command shown. |
 | `no .skilllab.json here` | Go to the project folder, or add its first skill with `skl add <name>`. |

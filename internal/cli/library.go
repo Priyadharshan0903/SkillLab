@@ -261,7 +261,7 @@ type imported struct {
 
 func (a *app) importCmd() *cobra.Command {
 	var ref string
-	var force bool
+	var force, allowSecrets bool
 	cmd := &cobra.Command{
 		Use:   "import <folder>...",
 		Short: "Copy skill folders you already have into your skills repo",
@@ -277,6 +277,11 @@ func (a *app) importCmd() *cobra.Command {
 				im, err := planImport(folder, repo, force)
 				if err != nil {
 					return err
+				}
+				if !allowSecrets {
+					if err := checkSecrets(im.from); err != nil {
+						return fmt.Errorf("nothing was imported: %w", err)
+					}
 				}
 				if slices.ContainsFunc(list, func(other imported) bool { return other.Name == im.Name }) {
 					return fmt.Errorf("two of these folders have a skill named %q", im.Name)
@@ -309,7 +314,21 @@ func (a *app) importCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
 	cmd.Flags().BoolVar(&force, "force", false, "replace a skill that is already in the skills repo")
+	cmd.Flags().BoolVar(&allowSecrets, "allow-secrets", false, "import files even if they look like credentials")
 	return cmd
+}
+
+// checkSecrets returns an error naming the files in dir that look like credentials.
+func checkSecrets(dir string) error {
+	found, err := skill.Secrets(dir)
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	var b strings.Builder
+	for _, s := range found {
+		fmt.Fprintf(&b, "\n  %s: %s", plain(s.File), s.Reason)
+	}
+	return fmt.Errorf("these files look like they hold secrets:%s\nRemove them, or use --allow-secrets if they are safe to share", b.String())
 }
 
 func planImport(folder, repo string, force bool) (*imported, error) {
@@ -355,6 +374,7 @@ func planImport(folder, repo string, force bool) (*imported, error) {
 
 func (a *app) pushCmd() *cobra.Command {
 	var ref, message string
+	var allowSecrets bool
 	cmd := &cobra.Command{
 		Use:   "push",
 		Short: "Rebuild index.json, then commit and push your skills",
@@ -367,6 +387,11 @@ func (a *app) pushCmd() *cobra.Command {
 			// Stop before touching git if any skill is broken.
 			if _, err := index.Build(repo, target.Agents()); err != nil {
 				return fmt.Errorf("nothing was pushed: %w", err)
+			}
+			if skills := filepath.Join(repo, "skills"); !allowSecrets && isDir(skills) {
+				if err := checkSecrets(skills); err != nil {
+					return fmt.Errorf("nothing was pushed: %w", err)
+				}
 			}
 			git := a.git()
 			// Pull first, so the new index also covers skills from other machines.
@@ -406,5 +431,6 @@ func (a *app) pushCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "commit message")
+	cmd.Flags().BoolVar(&allowSecrets, "allow-secrets", false, "push files even if they look like credentials")
 	return cmd
 }
