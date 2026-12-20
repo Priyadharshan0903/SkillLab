@@ -112,7 +112,7 @@ func writeEdits(edits []fileEdit) ([]fileChange, error) {
 	for _, edit := range edits {
 		if edit.action() != actionUnchanged {
 			if backupPath := edit.path + ".skl-backup"; edit.keepBackup && !fileio.Exists(backupPath) {
-				if err := os.WriteFile(backupPath, edit.oldContent, 0o644); err != nil {
+				if err := writeBackup(edit.path, backupPath, edit.oldContent); err != nil {
 					return nil, err
 				}
 				written = append(written, fileChange{Action: actionCreated, Path: backupPath})
@@ -127,6 +127,17 @@ func writeEdits(edits []fileEdit) ([]fileChange, error) {
 		written = append(written, fileChange{Action: edit.action(), Path: edit.path})
 	}
 	return written, nil
+}
+
+func writeBackup(originalPath, backupPath string, content []byte) error {
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(originalPath); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if err := os.WriteFile(backupPath, content, mode); err != nil {
+		return err
+	}
+	return os.Chmod(backupPath, mode)
 }
 
 func (a *app) previewChanges(changes []fileChange) {

@@ -43,8 +43,10 @@ To make sure Claude Code hears about `skl` in every session, add a session hook 
 
 ```sh
 skl setup --hook --claude-md
-skl setup --show      # four [ok] lines when everything is in place
+skl setup --show      # an [ok] line for each item that is in place
 ```
+
+It asks before changing anything. When an agent or a script runs it, there is no terminal to answer, so add `--yes` after reviewing the change with `--dry-run`.
 
 If you use a second Claude account with `CLAUDE_CONFIG_DIR`, run these again with that variable set.
 
@@ -207,11 +209,11 @@ A skill only helps if the agent loads it. Two optional extras make sure Claude C
 
 Before it writes either file, `skl setup` shows the change as a diff and asks. `--uninstall` also asks before it removes the `skilllab` skill. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, with stdin from a pipe or `/dev/null`, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first. Answering no to an install leaves the files alone but still installs the skill; answering no to an uninstall removes nothing.
 
-`skl setup` checks that it can install the skill before it writes anything, so if it stops with an error, such as several libraries and no `--source`, your files are unchanged.
+`skl setup` checks that it can install the skill before it writes anything, so if it stops with an error, such as several libraries and no `--source`, or an edited copy of the skill, your agent's files are unchanged. `--uninstall` checks in the same way before it removes everything.
 
 The hook runs the `skl` binary itself, so `brew upgrade skl` refreshes what it says. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
-If `settings.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original as `settings.json.skl-backup`.
+If `settings.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original as `settings.json.skl-backup`, with the same file permissions.
 
 Claude Code's folder is `$CLAUDE_CONFIG_DIR` when that is set, as it is for a second Claude account, and `~/.claude` otherwise. This applies to the global skills, `settings.json` and `CLAUDE.md`. To set up a second account, run `skl setup` with that variable set. Both accounts share one list of global skills in `~/.skilllab/config.json`, so `skl setup --uninstall` in one account takes `skilllab` off that list for both, and the next `skl sync --global` in the other account removes its copy too.
 
@@ -230,7 +232,7 @@ skl setup --uninstall                    # take away the skill, the hook and the
 | `--hook` | Also add the Claude Code session hook |
 | `--claude-md` | Also add the note to Claude Code's `CLAUDE.md` |
 | `--dry-run` | Show what `--hook`, `--claude-md` and `--uninstall` would change, and change nothing |
-| `--show` | Show what setup has installed, and change nothing |
+| `--show` | Show what setup has installed for the agents that are on, and change nothing |
 | `--uninstall` | Take away what setup added. With `--hook` or `--claude-md`, only those |
 | `--yes`, `-y` | Make the changes without asking |
 

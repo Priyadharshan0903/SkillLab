@@ -32,6 +32,8 @@ type setupCheck struct {
 	Name string `json:"name"`
 	OK   bool   `json:"ok"`
 	Path string `json:"path"`
+
+	expected bool
 }
 
 func (a *app) setupCmd() *cobra.Command {
@@ -102,7 +104,7 @@ func (a *app) installSetup(options setupOptions) error {
 		return err
 	}
 	s.addSkill(librarySkill)
-	if _, err := a.plan(s, []string{librarySkill}, options.force); err != nil {
+	if err := a.stopOnConflict(s, options.force); err != nil {
 		return err
 	}
 	written, err := writeEdits(edits)
@@ -160,6 +162,12 @@ func (a *app) uninstallSetup(options setupOptions) error {
 		return nil
 	}
 
+	removeSkill := removeEverything && s.removeSkill(librarySkill)
+	if removeSkill {
+		if err := a.stopOnConflict(s, options.force); err != nil {
+			return err
+		}
+	}
 	written, err := writeEdits(edits)
 	if err != nil {
 		return err
@@ -167,7 +175,7 @@ func (a *app) uninstallSetup(options setupOptions) error {
 	if !removeEverything {
 		return a.reportWithFiles(written)
 	}
-	if !s.removeSkill(librarySkill) {
+	if !removeSkill {
 		return a.reportWithFiles(written, newResult(s, nil))
 	}
 	removed, err := a.installAndSave(s, []string{librarySkill}, options.force)
@@ -175,6 +183,17 @@ func (a *app) uninstallSetup(options setupOptions) error {
 		return err
 	}
 	return a.reportWithFiles(written, removed)
+}
+
+func (a *app) stopOnConflict(s *scope, force bool) error {
+	actions, err := a.plan(s, []string{librarySkill}, force)
+	if err != nil {
+		return err
+	}
+	if conflicts := conflictsIn(actions); len(conflicts) > 0 {
+		return a.report(newResult(s, conflicts))
+	}
+	return nil
 }
 
 func (a *app) librarySkillRemovals(agents []string) []fileChange {
@@ -226,12 +245,15 @@ func (a *app) showSetup() error {
 	}
 	claudeSkill := filepath.Join(target.SkillsPath(a.home, true, target.ClaudeCode), librarySkill, skill.FileName)
 	sharedSkill := filepath.Join(target.SkillsPath(a.home, true, "codex"), librarySkill, skill.FileName)
+	usesClaude := a.usesAgent(target.ClaudeCode)
+	usesSharedSkills := a.usesAgent("codex") || a.usesAgent("cursor")
 	checks := []setupCheck{
-		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill},
-		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill},
-		{"session hook (--hook)", agentcfg.HasHook(settings), settingsPath},
-		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath},
+		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill, usesClaude},
+		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill, usesSharedSkills},
+		{"session hook (--hook)", agentcfg.HasHook(settings), settingsPath, usesClaude},
+		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath, usesClaude},
 	}
+	checks = slices.DeleteFunc(checks, func(check setupCheck) bool { return !check.expected && !check.OK })
 	allOK := !slices.ContainsFunc(checks, func(check setupCheck) bool { return !check.OK })
 	a.print(map[string]any{"ok": allOK, "claude_dir": claudeDir, "checks": checks}, func() {
 		a.printf("Claude Code folder: %s\n", a.shortPath(claudeDir))
@@ -244,4 +266,8 @@ func (a *app) showSetup() error {
 		}
 	})
 	return nil
+}
+
+func (a *app) usesAgent(agent string) bool {
+	return slices.Contains(a.machine.Agents, agent)
 }
