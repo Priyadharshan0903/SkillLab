@@ -50,6 +50,9 @@ func (a *app) initCmd() *cobra.Command {
 				} else {
 					a.printf("%s is already set up in %s\n", src.ID, a.short(dir))
 				}
+				if !slices.Contains(a.machine.Skills, metaSkill) {
+					a.printf("Next, teach your agents to find skills in it: skl setup\n")
+				}
 			})
 			return nil
 		},

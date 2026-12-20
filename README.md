@@ -18,6 +18,7 @@ To build it yourself instead, you need Go. From a clone of this repo, run `go in
 
 ```sh
 skl init --repo github.com/you/my-skills   # once per machine
+skl setup                                  # once per machine: teach your agents to use skl
 cd your-project
 skl search review
 skl add go-code-review
@@ -25,6 +26,8 @@ skl status            # compare installed copies with GitHub
 skl status --all      # include other known projects
 skl update --all      # pull once and sync those projects
 ```
+
+After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
 
 `skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 

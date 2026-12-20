@@ -33,8 +33,11 @@ You need [Homebrew](https://brew.sh), and a git repo for your skills. The repo c
 ```sh
 brew install priyadharshan0903/tap/skl
 skl init --repo github.com/you/my-skills
+skl setup
 skl list
 ```
+
+`skl init` connects your library. `skl setup` tells your agents about it. Start a new agent session afterwards.
 
 Do the same on each machine.
 
@@ -180,6 +183,19 @@ Sets up a skills repo on this machine. Run it once for each repo.
 
 `github.com/you/my-skills` is cloned over SSH. To use HTTPS, pass the full URL, such as `https://github.com/you/my-skills`. A local path works too. URLs containing a password or token are refused.
 
+### `skl setup`
+
+Installs the `skilllab` skill for every project on this machine. It tells your agents to search your library with `skl` when they need a skill they don't have, and to install only that one.
+
+If your library doesn't have the `skilllab` skill, `skl setup` adds it. Run `skl push` to publish it, so your other machines get the same copy. If your library already has one, `skl setup` installs it as it is.
+
+It covers the agents that `skl agents --global` shows as on.
+
+| Option | Meaning |
+| --- | --- |
+| `--source <repo>` | Use this library, if you have several |
+| `--force` | Replace an installed copy even if you edited it |
+
 ### `skl list`
 
 Lists every skill in your library with its description.
@@ -201,7 +217,7 @@ metadata:
 ---
 ```
 
-Use the [example SkillLab skill](../examples/skilllab/SKILL.md) as a starting point for `skills/skilllab/SKILL.md` in your library. Keep its description on one line. Choose short, distinctive phrases and review them before writing. Duplicate phrases across skills and descriptions over 1,024 characters are rejected.
+Run `skl setup` first, so your library has the `skilllab` skill. Keep its description on one line. Choose short, distinctive phrases and review them before writing. Duplicate phrases across skills and descriptions over 1,024 characters are rejected.
 
 ```sh
 skl catalog           # preview from the current library files
@@ -209,7 +225,7 @@ skl catalog --write   # update the source description and index.json
 skl sync -g           # refresh an existing global installation
 ```
 
-For a first installation, run `skl add -g skilllab` in place of the sync. Use `--source <repo>` to select a library. Repeat the preview, write and sync after changing triggers. Start a fresh agent session to load the description. These commands do not publish changes.
+Use `--source <repo>` to select a library. Repeat the preview, write and sync after changing triggers. Start a fresh agent session to load the description. These commands do not publish changes.
 
 A trigger helps the agent choose a skill. The agent still decides whether to search. The example checks the requested phrase and source before installing and skips quoted examples and unrelated greetings.
 
