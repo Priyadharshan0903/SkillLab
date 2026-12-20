@@ -77,7 +77,7 @@ func (a *app) root() *cobra.Command {
 	root.SetVersionTemplate("skl {{.Version}}\n")
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print machine-readable JSON")
 	root.AddCommand(
-		a.initCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
+		a.initCmd(), a.setupCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.statusCmd(), a.agentsCmd(),
 		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(),
 	)
