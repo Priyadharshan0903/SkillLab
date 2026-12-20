@@ -1,6 +1,7 @@
 package agentcfg
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -109,6 +110,42 @@ func TestCodexHooksNameTheirOwnFileAndAgent(t *testing.T) {
 	for _, broken := range []string{"null", "{", "{} {}", `{"hooks":[]}`, `{"hooks":{"SessionStart":{}}}`} {
 		if _, err := CodexHooks.SetSessionHook([]byte(broken)); err == nil || !strings.Contains(err.Error(), "hooks.json") {
 			t.Errorf("SetSessionHook(%q) should fail and name hooks.json: %v", broken, err)
+		}
+	}
+}
+
+func TestCursorHooksUseTheirOwnFormat(t *testing.T) {
+	added, err := CursorHooks.SetSessionHook(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Version int
+		Hooks   map[string][]map[string]string
+	}
+	if err := json.Unmarshal(added, &file); err != nil || file.Version != 1 || file.Hooks["sessionStart"][0]["command"] != CursorHooks.command {
+		t.Errorf("Cursor needs a version and a flat list of hooks: %v\n%s", err, added)
+	}
+	if again, err := CursorHooks.SetSessionHook(added); err != nil || string(again) != string(added) {
+		t.Errorf("a second setup should change nothing: %s, %v", again, err)
+	}
+	removed, err := CursorHooks.RemoveSessionHook(added)
+	if err != nil || CursorHooks.HasSessionHook(removed) || !strings.Contains(string(removed), `"version": 1`) || !strings.Contains(string(removed), `"hooks": {}`) {
+		t.Errorf("Cursor rejects a file without version and hooks: %s, %v", removed, err)
+	}
+
+	original := `{"version":2,"hooks":{"sessionStart":[{"command":"echo mine","timeout":5},{"command":"/old/skl hook session"}],"stop":[{"command":"echo bye"}]}}`
+	added, err = CursorHooks.SetSessionHook([]byte(original))
+	if err != nil || strings.Contains(string(added), "/old/skl") || strings.Count(string(added), hookSignature) != 1 {
+		t.Errorf("an older skl hook should be refreshed: %s, %v", added, err)
+	}
+	removed, err = CursorHooks.RemoveSessionHook(added)
+	if err != nil || CursorHooks.HasSessionHook(removed) {
+		t.Errorf("RemoveSessionHook = %s, %v", removed, err)
+	}
+	for _, want := range []string{`"version": 2`, "echo mine", `"timeout": 5`, "echo bye"} {
+		if !strings.Contains(string(added), want) || !strings.Contains(string(removed), want) {
+			t.Errorf("the user's %q should stay:\n%s\n%s", want, added, removed)
 		}
 	}
 }

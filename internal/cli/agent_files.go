@@ -54,8 +54,27 @@ func claudeFilePaths(claudeDir string) (settings, note string) {
 	return filepath.Join(claudeDir, "settings.json"), filepath.Join(claudeDir, "CLAUDE.md")
 }
 
-func (a *app) codexHooksPath() string {
-	return filepath.Join(target.CodexDir(a.home), "hooks.json")
+type separateHook struct {
+	agent     string
+	agentName string
+	flag      string
+	path      string
+	file      agentcfg.HookFile
+	enabled   *bool
+}
+
+func (a *app) separateHooks(options *setupOptions) []separateHook {
+	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
+	cursorPath := filepath.Join(a.home, ".cursor", "hooks.json")
+	return []separateHook{
+		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
+		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
+	}
+}
+
+func (h separateHook) installed() (bool, error) {
+	content, err := readFileIfExists(h.path)
+	return h.file.HasSessionHook(content), err
 }
 
 func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, error) {
@@ -82,8 +101,11 @@ func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, 
 		}
 		edits = append(edits, edit)
 	}
-	if options.codexHook {
-		edit, err := planHookEdit(a.codexHooksPath(), agentcfg.CodexHooks, uninstall)
+	for _, hook := range a.separateHooks(&options) {
+		if !*hook.enabled {
+			continue
+		}
+		edit, err := planHookEdit(hook.path, hook.file, uninstall)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +181,7 @@ func (a *app) previewChanges(changes []fileChange) {
 	previews := withActionPrefix(changes, "would be ")
 	a.print(map[string]any{"ok": true, "dry_run": true, "files": previews}, func() {
 		if len(previews) == 0 {
-			a.printf("Nothing to preview: --dry-run shows what --hook, --claude-md, --codex-hook and --uninstall would change.\n")
+			a.printf("Nothing to preview: --dry-run shows what the hook, --claude-md and --uninstall options would change.\n")
 		}
 		for _, preview := range previews {
 			a.printf("%-14s  %s\n%s", preview.Action, a.shortPath(preview.Path), preview.Diff)

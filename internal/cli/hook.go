@@ -20,18 +20,18 @@ const sessionInstructions = "skl is installed. The user keeps their agent skills
 	"Read any script a skill lists before running it. " +
 	"Do not run 'skl push', 'skl init' or any --force flag unless the user asks."
 
-type sessionHookOutput struct {
-	HookSpecificOutput struct {
-		HookEventName     string `json:"hookEventName"`
-		AdditionalContext string `json:"additionalContext"`
-	} `json:"hookSpecificOutput"`
+func sessionHookOutput(agent, context string) any {
+	if agent == target.Cursor {
+		return map[string]string{"additional_context": context}
+	}
+	return map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": context}}
 }
 
 func (a *app) hookCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:              "hook",
 		Short:            "Commands that agents run from their hooks",
-		Long:             "Commands that an agent runs from its hooks, added by skl setup --hook and --codex-hook. You don't need to run them yourself.",
+		Long:             "Commands that an agent runs from its hooks, added by skl setup. You don't need to run them yourself.",
 		PersistentPreRun: func(*cobra.Command, []string) { a.home, _ = os.UserHomeDir() },
 	}
 	var agent string
@@ -46,12 +46,9 @@ func (a *app) hookCmd() *cobra.Command {
 			if a.home == "" {
 				return nil
 			}
-			var output sessionHookOutput
-			output.HookSpecificOutput.HookEventName = "SessionStart"
-			output.HookSpecificOutput.AdditionalContext = sessionContext(target.SkillsPath(a.home, true, agent))
 			encoder := json.NewEncoder(a.out)
 			encoder.SetEscapeHTML(false)
-			return encoder.Encode(output)
+			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
 		},
 	}
 	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")

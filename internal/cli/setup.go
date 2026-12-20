@@ -23,6 +23,7 @@ type setupOptions struct {
 	hook          bool
 	claudeNote    bool
 	codexHook     bool
+	cursorHook    bool
 	force         bool
 	dryRun        bool
 	yes           bool
@@ -48,8 +49,9 @@ func (a *app) setupCmd() *cobra.Command {
 			"If your library doesn't have the skill yet, setup adds it there first.\n\n" +
 			"--hook and --claude-md also tell Claude Code about skl at the start of every session.\n" +
 			"--codex-hook does the same for Codex, which runs the hook once you trust it with /hooks.\n" +
+			"--cursor-hook does the same for Cursor.\n" +
 			"They show the change and ask before writing. Run setup again to refresh what it installed.",
-		Example: "  skl setup\n  skl setup --hook --claude-md\n  skl setup --codex-hook\n  skl setup --hook --dry-run\n  skl setup --show\n  skl setup --uninstall",
+		Example: "  skl setup\n  skl setup --hook --claude-md\n  skl setup --codex-hook --cursor-hook\n  skl setup --hook --dry-run\n  skl setup --show\n  skl setup --uninstall",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			switch {
@@ -65,12 +67,13 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&options.hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().BoolVar(&options.codexHook, "codex-hook", false, "also add a Codex session hook that tells agents about skl")
-	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what --hook, --claude-md, --codex-hook and --uninstall would change, and change nothing")
+	cmd.Flags().BoolVar(&options.cursorHook, "cursor-hook", false, "also add a Cursor session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what the hook, --claude-md and --uninstall options would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hooks and the note")
 	cmd.Flags().BoolVarP(&options.yes, "yes", "y", false, "make the changes without asking")
 	cmd.Flags().StringVar(&options.sourceAddress, "source", "", "skills repo to use, if you have several")
-	for _, other := range []string{"dry-run", "uninstall", "hook", "claude-md", "codex-hook", "yes", "force"} {
+	for _, other := range []string{"dry-run", "uninstall", "hook", "claude-md", "codex-hook", "cursor-hook", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
 	return cmd
@@ -81,7 +84,7 @@ func (a *app) installSetup(options setupOptions) error {
 		return err
 	}
 	s := a.globalScope()
-	if err := checkSetupAgents(s.agents, options); err != nil {
+	if err := a.checkSetupAgents(s.agents, options); err != nil {
 		return err
 	}
 	edits, err := a.planAgentEdits(options, false)
@@ -131,28 +134,32 @@ func (a *app) installSetup(options setupOptions) error {
 	return nil
 }
 
-func checkSetupAgents(agents []string, options setupOptions) error {
+func (a *app) checkSetupAgents(agents []string, options setupOptions) error {
 	if len(agents) == 0 {
 		return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
 	}
 	if (options.hook || options.claudeNote) && !slices.Contains(agents, target.ClaudeCode) {
 		return errors.New("--hook and --claude-md are for Claude Code, which isn't turned on; run: skl agents --global claude-code " + strings.Join(agents, " "))
 	}
-	if options.codexHook && !slices.Contains(agents, target.Codex) {
-		return errors.New("--codex-hook is for Codex, which isn't turned on; run: skl agents --global codex " + strings.Join(agents, " "))
+	for _, hook := range a.separateHooks(&options) {
+		if *hook.enabled && !slices.Contains(agents, hook.agent) {
+			return fmt.Errorf("%s is for %s, which isn't turned on; run: skl agents --global %s %s", hook.flag, hook.agentName, hook.agent, strings.Join(agents, " "))
+		}
 	}
 	return nil
 }
 
 func (a *app) uninstallSetup(options setupOptions) error {
-	removeEverything := !options.hook && !options.claudeNote && !options.codexHook
+	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook
 	if removeEverything {
-		codexHooks, err := readFileIfExists(a.codexHooksPath())
-		if err != nil {
-			return err
-		}
 		options.hook, options.claudeNote = true, true
-		options.codexHook = agentcfg.CodexHooks.HasSessionHook(codexHooks)
+		for _, hook := range a.separateHooks(&options) {
+			installed, err := hook.installed()
+			if err != nil {
+				return err
+			}
+			*hook.enabled = installed
+		}
 	}
 	s := a.globalScope()
 	edits, err := a.planAgentEdits(options, true)
@@ -257,21 +264,21 @@ func (a *app) showSetup() error {
 	if err != nil {
 		return err
 	}
-	codexHooksPath := a.codexHooksPath()
-	codexHooks, err := readFileIfExists(codexHooksPath)
-	if err != nil {
-		return err
-	}
 	claudeSkill := filepath.Join(target.SkillsPath(a.home, true, target.ClaudeCode), librarySkill, skill.FileName)
 	sharedSkill := filepath.Join(target.SkillsPath(a.home, true, target.Codex), librarySkill, skill.FileName)
 	usesClaude := a.usesAgent(target.ClaudeCode)
-	usesCodex := a.usesAgent(target.Codex)
 	checks := []setupCheck{
 		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill, usesClaude},
-		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill, usesCodex || a.usesAgent(target.Cursor)},
+		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill, a.usesAgent(target.Codex) || a.usesAgent(target.Cursor)},
 		{"session hook (--hook)", agentcfg.ClaudeSettings.HasSessionHook(settings), settingsPath, usesClaude},
 		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath, usesClaude},
-		{"Codex session hook (--codex-hook)", agentcfg.CodexHooks.HasSessionHook(codexHooks), codexHooksPath, usesCodex},
+	}
+	for _, hook := range a.separateHooks(&setupOptions{}) {
+		installed, err := hook.installed()
+		if err != nil {
+			return err
+		}
+		checks = append(checks, setupCheck{hook.agentName + " session hook (" + hook.flag + ")", installed, hook.path, a.usesAgent(hook.agent)})
 	}
 	checks = slices.DeleteFunc(checks, func(check setupCheck) bool { return !check.expected && !check.OK })
 	allOK := !slices.ContainsFunc(checks, func(check setupCheck) bool { return !check.OK })

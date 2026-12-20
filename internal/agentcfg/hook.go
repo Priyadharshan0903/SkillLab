@@ -11,19 +11,19 @@ import (
 	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 )
 
-const (
-	hookSignature = "skl hook session"
-	sessionEvent  = "SessionStart"
-)
+const hookSignature = "skl hook session"
 
 type HookFile struct {
-	name    string
-	command string
+	name         string
+	event        string
+	command      string
+	cursorFormat bool
 }
 
 var (
-	ClaudeSettings = HookFile{"settings.json", quietCommand(hookSignature)}
-	CodexHooks     = HookFile{"hooks.json", quietCommand(hookSignature + " --agent codex")}
+	ClaudeSettings = HookFile{name: "settings.json", event: "SessionStart", command: quietCommand(hookSignature)}
+	CodexHooks     = HookFile{name: "hooks.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent codex")}
+	CursorHooks    = HookFile{name: "hooks.json", event: "sessionStart", command: quietCommand(hookSignature + " --agent cursor"), cursorFormat: true}
 )
 
 type jsonObject = map[string]any
@@ -42,11 +42,21 @@ func (f HookFile) SetSessionHook(data []byte) ([]byte, error) {
 		hook["command"] = f.command
 	}
 	if len(sklHooks) == 0 {
-		groups = append(groups, jsonObject{"hooks": []any{jsonObject{"type": "command", "command": f.command}}})
+		groups = append(groups, f.newEntry())
 	}
-	hooks[sessionEvent] = groups
+	if f.cursorFormat && settings["version"] == nil {
+		settings["version"] = 1
+	}
+	hooks[f.event] = groups
 	settings["hooks"] = hooks
 	return fileio.EncodeJSON(settings)
+}
+
+func (f HookFile) newEntry() jsonObject {
+	if f.cursorFormat {
+		return jsonObject{"command": f.command}
+	}
+	return jsonObject{"hooks": []any{jsonObject{"type": "command", "command": f.command}}}
 }
 
 func (f HookFile) RemoveSessionHook(data []byte) ([]byte, error) {
@@ -58,11 +68,11 @@ func (f HookFile) RemoveSessionHook(data []byte) ([]byte, error) {
 		return data, nil
 	}
 	if remaining := withoutSklHooks(groups); len(remaining) > 0 {
-		hooks[sessionEvent] = remaining
+		hooks[f.event] = remaining
 	} else {
-		delete(hooks, sessionEvent)
+		delete(hooks, f.event)
 	}
-	if len(hooks) == 0 {
+	if len(hooks) == 0 && !f.cursorFormat {
 		delete(settings, "hooks")
 	}
 	return fileio.EncodeJSON(settings)
@@ -80,7 +90,7 @@ func (f HookFile) readSessionHooks(data []byte) (settings, hooks jsonObject, gro
 	if hooks, err = f.objectField(settings, "hooks"); err != nil {
 		return nil, nil, nil, err
 	}
-	if groups, err = f.listField(hooks, sessionEvent); err != nil {
+	if groups, err = f.listField(hooks, f.event); err != nil {
 		return nil, nil, nil, err
 	}
 	return settings, hooks, groups, nil
@@ -89,7 +99,7 @@ func (f HookFile) readSessionHooks(data []byte) (settings, hooks jsonObject, gro
 func findSklHooks(groups []any) []jsonObject {
 	var found []jsonObject
 	for _, group := range groups {
-		for _, hook := range hooksInGroup(group) {
+		for _, hook := range append(hooksInGroup(group), group) {
 			if isSklHook(hook) {
 				found = append(found, hook.(jsonObject))
 			}
@@ -101,6 +111,9 @@ func findSklHooks(groups []any) []jsonObject {
 func withoutSklHooks(groups []any) []any {
 	var keptGroups []any
 	for _, group := range groups {
+		if isSklHook(group) {
+			continue
+		}
 		if hooks := hooksInGroup(group); slices.ContainsFunc(hooks, isSklHook) {
 			hooks = slices.DeleteFunc(hooks, isSklHook)
 			if len(hooks) == 0 {

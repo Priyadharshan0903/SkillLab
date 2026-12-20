@@ -205,12 +205,12 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
-	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") {
-		t.Errorf("show should report the missing Codex hook separately:\n%s", out)
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") {
+		t.Errorf("show should report the missing Codex and Cursor hooks separately:\n%s", out)
 	}
-	e.ok("setup", "--codex-hook", "--yes")
+	e.ok("setup", "--codex-hook", "--cursor-hook", "--yes")
 	out := e.ok("setup", "--show")
-	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 5 {
+	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 6 {
 		t.Errorf("show after a full setup:\n%s", out)
 	}
 	var res struct {
@@ -422,7 +422,7 @@ func TestUninstallMakesNoBackup(t *testing.T) {
 
 func TestShowRejectsOtherFlags(t *testing.T) {
 	e := newEnv(t)
-	for _, flag := range []string{"--hook", "--claude-md", "--codex-hook", "--yes", "--dry-run", "--uninstall"} {
+	for _, flag := range []string{"--hook", "--claude-md", "--codex-hook", "--cursor-hook", "--yes", "--dry-run", "--uninstall"} {
 		e.fails("none of the others can be", "setup", "--show", flag)
 	}
 }
@@ -578,6 +578,7 @@ func TestSetupShowChecksOnlyAgentsTurnedOn(t *testing.T) {
 		t.Errorf("a full setup for Claude Code alone should be ok (got %v):\n%s", ok, text)
 	}
 	e.ok("agents", "--global", "cursor")
+	e.ok("setup", "--cursor-hook", "--yes")
 	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex and Cursor") || !strings.Contains(text, "[ok] session hook") || !ok {
 		t.Errorf("show should list Cursor's skill and the hook that is still installed (got %v):\n%s", ok, text)
 	}
@@ -683,4 +684,55 @@ func TestHookSessionForCodex(t *testing.T) {
 		t.Errorf("with skilllab installed there is nothing to warn about:\n%s", out)
 	}
 	e.fails("unknown agent", "hook", "session", "--agent", "nope")
+}
+
+func TestSetupCursorHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.fails("skl agents --global cursor codex", "setup", "--cursor-hook", "--yes")
+	e.ok("agents", "--global", "cursor")
+	hooks := filepath.Join(e.home, ".cursor", "hooks.json")
+	original := `{"version":1,"hooks":{"sessionStart":[{"command":"keep me","timeout":5}]}}`
+	e.write(hooks, original)
+
+	if out := e.ok("setup", "--cursor-hook", "--dry-run"); !strings.Contains(out, "would be updated") || e.read(hooks) != original {
+		t.Errorf("the dry run should only show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--cursor-hook")
+	if out := e.ok("setup", "--cursor-hook", "--yes"); strings.Contains(out, "/hooks in Codex") {
+		t.Errorf("Cursor has no trust step:\n%s", out)
+	}
+	added := e.read(hooks)
+	if !strings.Contains(added, "keep me") || !strings.Contains(added, "skl hook session --agent cursor") || e.read(hooks+".skl-backup") != original {
+		t.Errorf("the user's hook should stay and the original be backed up:\n%s", added)
+	}
+	if out := e.ok("setup", "--cursor-hook"); !strings.Contains(out, "unchanged") || e.read(hooks) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	for _, other := range []string{".claude", ".codex"} {
+		if _, err := os.Stat(filepath.Join(e.home, other)); err == nil {
+			t.Errorf("a Cursor-only setup should not write %s", other)
+		}
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Cursor-only machine: %v, %v", res, err)
+	}
+
+	e.ok("setup", "--uninstall", "--yes")
+	if got := e.read(hooks); strings.Contains(got, "skl hook") || !strings.Contains(got, "keep me") {
+		t.Errorf("uninstall should remove only skl's hook:\n%s", got)
+	}
+}
+
+func TestHookSessionForCursor(t *testing.T) {
+	e := newEnv(t)
+	var res map[string]string
+	if err := json.Unmarshal([]byte(e.ok("hook", "session", "--agent", "cursor")), &res); err != nil || len(res) != 1 {
+		t.Fatalf("Cursor reads one flat object: %v, %v", res, err)
+	}
+	if context := res["additional_context"]; !strings.Contains(context, "skl search") || !strings.Contains(context, filepath.Join(e.home, ".agents", "skills")) {
+		t.Errorf("the hook should describe skl and warn about the missing skill: %s", context)
+	}
 }
