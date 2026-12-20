@@ -154,6 +154,9 @@ func conflicts(actions []target.Action) int {
 
 // report prints what happened and returns an error if anything was left alone.
 func (a *app) report(results ...result) error {
+	if results == nil {
+		results = []result{}
+	}
 	left := 0
 	for i, r := range results {
 		left += conflicts(r.Actions)

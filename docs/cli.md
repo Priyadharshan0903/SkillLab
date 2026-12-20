@@ -193,14 +193,24 @@ It covers the agents that `skl agents --global` shows as on.
 
 A skill only helps if the agent loads it. Two optional extras make sure Claude Code hears about `skl` at the start of every session:
 
-- `--hook` installs `~/.skilllab/hooks/session.sh` and adds it to the `SessionStart` hooks in Claude Code's `settings.json`. The script tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It prints nothing when `skl` isn't installed.
-- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between `<!-- skl:begin -->` and `<!-- skl:end -->` markers. Your own text outside the markers is never changed.
+- `--hook` adds `skl hook session` to the `SessionStart` hooks in Claude Code's `settings.json`. The hook tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It does nothing when `skl` isn't installed, and a broken `skl` config never fails a session.
+- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
 
-`skl setup` is also how you refresh. Run it again after `brew upgrade skl` and it rewrites the script and the note, leaves unchanged files alone, and lists what it did. Pass the same flags each time.
+Before it writes either file, `skl setup` shows the change as a diff and asks. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first.
+
+The hook runs the `skl` binary itself, so `brew upgrade skl` refreshes what it says. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
 If `settings.json` isn't plain JSON, `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original as `settings.json.skl-backup`.
 
 Claude Code's folder is `$CLAUDE_CONFIG_DIR` when that is set, as it is for a second Claude account, and `~/.claude` otherwise. This applies to the global skills, `settings.json` and `CLAUDE.md`. To set up a second account, run `skl setup` with that variable set.
+
+```sh
+skl setup --hook --claude-md --dry-run   # preview the changes, write nothing
+skl setup --hook --claude-md             # show the diff, ask, then write
+skl setup --show                         # what is installed, and where
+skl setup --uninstall --hook             # take away only the hook
+skl setup --uninstall                    # take away the skill, the hook and the note
+```
 
 | Option | Meaning |
 | --- | --- |
@@ -208,6 +218,14 @@ Claude Code's folder is `$CLAUDE_CONFIG_DIR` when that is set, as it is for a se
 | `--force` | Replace an installed copy even if you edited it |
 | `--hook` | Also add the Claude Code session hook |
 | `--claude-md` | Also add the note to Claude Code's `CLAUDE.md` |
+| `--dry-run` | Show what `--hook` and `--claude-md` would change, and change nothing |
+| `--show` | Show what setup has installed, and change nothing |
+| `--uninstall` | Take away what setup added. With `--hook` or `--claude-md`, only those |
+| `--yes`, `-y` | Make the changes without asking |
+
+### `skl hook session`
+
+Prints what the session hook tells Claude Code, as the JSON a `SessionStart` hook returns. `skl setup --hook` adds it to your settings; you don't need to run it yourself, but it is a quick way to see what the agent will read.
 
 ### `skl list`
 

@@ -21,46 +21,102 @@ import (
 const metaSkill = "skilllab"
 
 func (a *app) setupCmd() *cobra.Command {
-	var force, hook, claudeMD bool
+	var force, hook, claudeMD, dryRun, show, uninstall, yes bool
 	var ref string
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Teach your agents to find skills in your library",
 		Long: "Installs the skilllab skill for every project on this machine. It tells your agents\n" +
 			"to search your library with skl when they need a skill they don't have.\n" +
-			"If your library doesn't have the skill yet, setup adds it there first.\n" +
-			"Run it again after \"brew upgrade skl\" to refresh what it installed.",
-		Args: cobra.NoArgs,
+			"If your library doesn't have the skill yet, setup adds it there first.\n\n" +
+			"--hook and --claude-md also tell Claude Code about skl at the start of every session.\n" +
+			"They show the change and ask before writing. Run setup again to refresh what it installed.",
+		Example: "  skl setup\n  skl setup --hook --claude-md\n  skl setup --hook --dry-run\n  skl setup --show\n  skl setup --uninstall",
+		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := a.needSources(); err != nil {
-				return err
+			if show {
+				return a.setupShow()
+			}
+			// --uninstall alone takes away everything setup added.
+			removeSkill := uninstall && !hook && !claudeMD
+			if removeSkill {
+				hook, claudeMD = true, true
+			}
+			if !uninstall {
+				if err := a.needSources(); err != nil {
+					return err
+				}
 			}
 			s, err := a.scope(true)
 			if err != nil {
 				return err
 			}
-			if len(s.agents) == 0 {
+			if !uninstall && len(s.agents) == 0 {
 				return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
 			}
-			if (hook || claudeMD) && !slices.Contains(s.agents, "claude-code") {
+			if !uninstall && (hook || claudeMD) && !slices.Contains(s.agents, "claude-code") {
 				return errors.New("--hook and --claude-md are for Claude Code, which isn't turned on; run: skl agents --global claude-code " + strings.Join(s.agents, " "))
 			}
-			if hook {
-				if err := a.setupHook(); err != nil {
+
+			edits, err := a.agentEdits(hook, claudeMD, uninstall)
+			if err != nil {
+				return err
+			}
+			// Taking the skill away also needs a yes, and shows in the preview.
+			var skillGoes []fileChange
+			if removeSkill && slices.Contains(s.skills, metaSkill) {
+				skillGoes = a.skillFolders()
+			}
+			if dryRun {
+				changes := append(previewEdits(edits, "would be "), prefixed(skillGoes, "would be ")...)
+				a.print(map[string]any{"ok": true, "dry_run": true, "files": changes}, func() {
+					if len(changes) == 0 {
+						a.printf("Nothing to preview: --dry-run shows what --hook, --claude-md and --uninstall would change.\n")
+					}
+					a.printEdits(changes)
+				})
+				return nil
+			}
+			if (anyChanged(edits) || len(skillGoes) > 0) && !yes {
+				ok, err := a.confirmEdits(append(previewEdits(edits, ""), skillGoes...))
+				if err != nil {
 					return err
 				}
-			}
-			if claudeMD {
-				if err := a.setupClaudeMD(); err != nil {
-					return err
+				if !ok && uninstall {
+					a.printf("Nothing removed.\n")
+					return nil
+				}
+				if !ok {
+					a.printf("Left your agent's files alone.\n")
+					edits = nil
 				}
 			}
+
+			if uninstall {
+				if err := a.applyEdits(edits); err != nil {
+					return err
+				}
+				if !removeSkill {
+					return a.report()
+				}
+				if i := slices.Index(s.skills, metaSkill); i >= 0 {
+					s.skills = slices.Delete(s.skills, i, i+1)
+					return a.change(s, []string{metaSkill}, force)
+				}
+				return a.report(newResult(s, nil))
+			}
+
+			// Find or add the skill before writing the agent's files, so a failure
+			// here (such as several libraries and no --source) leaves them alone.
 			created := false
 			if _, err := a.locate(metaSkill, s, ref); errors.Is(err, errNotFound) {
 				if created, err = a.createMetaSkill(ref); err != nil {
 					return err
 				}
 			} else if err != nil {
+				return err
+			}
+			if err := a.applyEdits(edits); err != nil {
 				return err
 			}
 			if !slices.Contains(s.skills, metaSkill) {
@@ -81,7 +137,14 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "replace an installed copy even if it was edited")
 	cmd.Flags().BoolVar(&hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&claudeMD, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what --hook and --claude-md would change, and change nothing")
+	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
+	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hook and the note")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "make the changes without asking")
 	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
+	for _, other := range []string{"dry-run", "uninstall", "hook", "claude-md", "yes", "force"} {
+		cmd.MarkFlagsMutuallyExclusive("show", other)
+	}
 	return cmd
 }
 
