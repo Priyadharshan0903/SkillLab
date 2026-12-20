@@ -158,7 +158,7 @@ func TestSetupAsksFirst(t *testing.T) {
 	// "n" at the prompt: the diff was shown, the files stay, the skill still installs.
 	pretend(t, "n\n")
 	out := e.ok("setup", "--hook", "--claude-md")
-	for _, want := range []string{"+ ", "skl hook session", "skl:begin", "[y/N]", "Left your agent's files alone"} {
+	for _, want := range []string{"will be updated", "+ ", "skl hook session", "skl:begin", "[y/N]", "Left your agent's files alone"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the prompt should show %q, got:\n%s", want, out)
 		}
@@ -414,7 +414,7 @@ func TestUninstallAsksBeforeRemovingTheSkill(t *testing.T) {
 	e.installed(e.globalClaude, "skilllab")
 
 	pretend(t, "n\n")
-	if out := e.ok("setup", "--uninstall"); !strings.Contains(out, "removed") || !strings.Contains(out, "Nothing removed") {
+	if out := e.ok("setup", "--uninstall"); !strings.Contains(out, "will be removed") || !strings.Contains(out, "Nothing removed") {
 		t.Errorf("the prompt should list the skill, and no should keep it:\n%s", out)
 	}
 	e.installed(e.globalClaude, "skilllab")
@@ -452,5 +452,28 @@ func TestSetupRefusesNullSettings(t *testing.T) {
 	e.fails("null", "setup", "--hook", "--dry-run")
 	if e.read(settings) != "null" {
 		t.Error("settings.json was changed")
+	}
+}
+
+// Found in re-verification: two libraries with skilllab failed only after the files were written.
+func TestSetupWritesNothingWhenTwoLibrariesHaveTheSkill(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	second := filepath.Join(filepath.Dir(e.repo), "second")
+	e.git(second, "init", "--quiet")
+	e.skill(second, "skilllab", "Another copy.")
+	e.commit(second)
+	e.skill(e.repo, "skilllab", "One copy.")
+	e.commit(e.repo)
+	e.ok("init", "--repo", second)
+	settings, notes := claudeFiles(e)
+	before, beforeNotes := e.read(settings), e.read(notes)
+
+	e.fails(`have a skill named "skilllab"`, "setup", "--hook", "--claude-md", "--yes", "--source", e.repo)
+	if e.read(settings) != before || e.read(notes) != beforeNotes {
+		t.Error("the agent's files were written although the skill couldn't be installed")
+	}
+	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
+		t.Error("a failed setup wrote a backup")
 	}
 }

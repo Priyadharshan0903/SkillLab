@@ -78,7 +78,7 @@ func (a *app) setupCmd() *cobra.Command {
 				return nil
 			}
 			if (anyChanged(edits) || len(skillGoes) > 0) && !yes {
-				ok, err := a.confirmEdits(append(previewEdits(edits, ""), skillGoes...))
+				ok, err := a.confirmEdits(append(previewEdits(edits, "will be "), prefixed(skillGoes, "will be ")...))
 				if err != nil {
 					return err
 				}
@@ -116,11 +116,16 @@ func (a *app) setupCmd() *cobra.Command {
 			} else if err != nil {
 				return err
 			}
-			if err := a.applyEdits(edits); err != nil {
-				return err
-			}
 			if !slices.Contains(s.skills, metaSkill) {
 				s.skills = append(s.skills, metaSkill)
+			}
+			// Plan the install too (it fails if two libraries have the skill), so
+			// nothing is written unless the skill can be installed.
+			if _, err := a.plan(s, []string{metaSkill}, force); err != nil {
+				return err
+			}
+			if err := a.applyEdits(edits); err != nil {
+				return err
 			}
 			if err := a.change(s, []string{metaSkill}, force); err != nil {
 				return err
@@ -137,7 +142,7 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "replace an installed copy even if it was edited")
 	cmd.Flags().BoolVar(&hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&claudeMD, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what --hook and --claude-md would change, and change nothing")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what --hook, --claude-md and --uninstall would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hook and the note")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "make the changes without asking")
