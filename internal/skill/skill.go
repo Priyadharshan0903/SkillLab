@@ -27,6 +27,7 @@ type Skill struct {
 	Name        string
 	Description string
 	Tags        []string
+	Triggers    []string
 	// Agents limits the skill to some agents. Empty means every agent.
 	Agents []string
 	Dir    string
@@ -65,12 +66,14 @@ type frontmatter struct {
 	Name        string     `yaml:"name"`
 	Description string     `yaml:"description"`
 	Tags        stringList `yaml:"tags"`
+	Triggers    stringList `yaml:"triggers"`
 	Agents      stringList `yaml:"agents"`
-	// Some skill hosts reject unknown top-level fields, so tags and agents may
+	// Some skill hosts reject unknown top-level fields, so tags, triggers and agents may
 	// live under metadata instead.
 	Metadata struct {
-		Tags   stringList `yaml:"tags"`
-		Agents stringList `yaml:"agents"`
+		Tags     stringList `yaml:"tags"`
+		Triggers stringList `yaml:"triggers"`
+		Agents   stringList `yaml:"agents"`
 	} `yaml:"metadata"`
 }
 
@@ -92,6 +95,11 @@ func Read(dir string) (*Skill, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseFile(dir, data)
+}
+
+// ParseFile parses an already-read SKILL.md and attaches its source directory.
+func ParseFile(dir string, data []byte) (*Skill, error) {
 	s, err := parse(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, FileName), err)
@@ -116,6 +124,7 @@ func parse(data []byte) (*Skill, error) {
 		Name:        fm.Name,
 		Description: strings.Join(strings.Fields(fm.Description), " "),
 		Tags:        append(fm.Tags, fm.Metadata.Tags...),
+		Triggers:    append(fm.Triggers, fm.Metadata.Triggers...),
 		Agents:      append(fm.Agents, fm.Metadata.Agents...),
 	}
 	if s.Description == "" {

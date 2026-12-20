@@ -162,6 +162,31 @@ func plan(f *Folder, name string, force bool) (*Action, error) {
 
 // Apply carries out a plan.
 func Apply(actions []Action) error {
+	// Check all destinations before changing any installed copies. A later
+	// failure during copying or replacement can still leave partial changes.
+	var created []string
+	defer func() {
+		for _, dir := range slices.Backward(created) {
+			// Remove only empty directories we created. Never remove a tree.
+			if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+				_ = os.Remove(dir)
+			}
+		}
+	}()
+	checked := map[string]bool{}
+	for _, a := range actions {
+		if a.Kind != Installed && a.Kind != Updated {
+			continue
+		}
+		folder := filepath.Dir(a.Path)
+		if !checked[folder] {
+			if err := prepareFolder(folder, &created); err != nil {
+				return fmt.Errorf("%s: %w", a.Skill, err)
+			}
+			checked[folder] = true
+		}
+	}
+
 	for _, a := range actions {
 		var err error
 		switch a.Kind {
@@ -179,11 +204,48 @@ func Apply(actions []Action) error {
 	return nil
 }
 
-func install(a Action) error {
-	folder := filepath.Dir(a.Path)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+// prepareFolder checks both the staging parent and the final skills folder,
+// including whether a directory can be moved between them as skill.Place does.
+func prepareFolder(folder string, created *[]string) error {
+	if err := ensureDir(folder, created); err != nil {
 		return err
 	}
+	dest, err := os.MkdirTemp(folder, ".skilllab-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dest)
+	stage, err := os.MkdirTemp(filepath.Dir(folder), ".skilllab-tmp-*")
+	if err != nil {
+		return err
+	}
+	probe := filepath.Join(dest, "probe")
+	if err := os.Rename(stage, probe); err != nil {
+		_ = os.Remove(stage)
+		return err
+	}
+	return os.Remove(probe)
+}
+
+// Track only directories this call created so pre-existing folders survive.
+func ensureDir(dir string, created *[]string) error {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if parent := filepath.Dir(dir); parent != dir {
+		if err := ensureDir(parent, created); err != nil {
+			return err
+		}
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	*created = append(*created, dir)
+	return nil
+}
+
+func install(a Action) error {
+	folder := filepath.Dir(a.Path)
 	// Staged outside the skills folder, where an agent could pick it up.
 	return skill.Place(a.from, a.Path, filepath.Dir(folder), func(dir string) error {
 		// Installed copies are rebuilt from .skilllab.json, so keep them out of
@@ -206,4 +268,57 @@ func writeMarker(dir, source string) error {
 		return nil
 	}
 	return config.WriteJSON(path, next)
+}
+
+// Compare checks the installed marker before comparing with the remote copy.
+// Local edits still matter if someone published identical content elsewhere.
+func Compare(path, remote string) (string, error) {
+	st, current, err := inspect(path)
+	if err != nil {
+		return "", err
+	}
+	switch st {
+	case unmanaged:
+		return "unmanaged", nil
+	case edited:
+		return "edited", nil
+	}
+	if remote == "" {
+		return "missing_remote", nil
+	}
+	if st == absent {
+		return "missing", nil
+	}
+	hash, err := skill.Hash(remote)
+	if err != nil {
+		return "", err
+	}
+	if current == hash {
+		return "up_to_date", nil
+	}
+	return "out_of_date", nil
+}
+
+// PendingRemovals reports managed copies that sync would remove or protect.
+func PendingRemovals(folders []*Folder) ([]Action, error) {
+	var out []Action
+	for _, f := range folders {
+		names, err := candidates(f, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if _, wanted := f.Want[name]; wanted {
+				continue
+			}
+			action, err := plan(f, name, false)
+			if err != nil {
+				return nil, err
+			}
+			if action != nil {
+				out = append(out, *action)
+			}
+		}
+	}
+	return out, nil
 }

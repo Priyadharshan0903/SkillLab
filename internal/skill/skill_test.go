@@ -15,6 +15,7 @@ func TestParse(t *testing.T) {
 		wantErr string
 	}{
 		"list tags":       {in: "---\nname: a-b\ndescription: Does it.\ntags: [go, review]\nagents: [codex]\n---\nBody", want: Skill{Name: "a-b", Description: "Does it.", Tags: []string{"go", "review"}, Agents: []string{"codex"}}},
+		"triggers":        {in: "---\nname: a\ndescription: d\ntriggers: [hello skl, 'hello, world']\nmetadata:\n  triggers: daily lesson\n---\n", want: Skill{Name: "a", Description: "d", Triggers: []string{"hello skl", "hello, world", "daily lesson"}}},
 		"comma tags":      {in: "---\nname: a\ndescription: d\ntags: go, review\n---\n", want: Skill{Name: "a", Description: "d", Tags: []string{"go", "review"}}},
 		"metadata tags":   {in: "---\nname: a\ndescription: d\nmetadata:\n  tags: go\n  other: \"2\"\n---\n", want: Skill{Name: "a", Description: "d", Tags: []string{"go"}}},
 		"folded, CRLF":    {in: "\xef\xbb\xbf---\r\nname: a\r\ndescription: >\r\n  one\r\n  two\r\n---\r\n", want: Skill{Name: "a", Description: "one two"}},
@@ -39,7 +40,7 @@ func TestParse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Name != tt.want.Name || got.Description != tt.want.Description || !slices.Equal(got.Tags, tt.want.Tags) || !slices.Equal(got.Agents, tt.want.Agents) {
+			if got.Name != tt.want.Name || got.Description != tt.want.Description || !slices.Equal(got.Tags, tt.want.Tags) || !slices.Equal(got.Triggers, tt.want.Triggers) || !slices.Equal(got.Agents, tt.want.Agents) {
 				t.Errorf("got %+v, want %+v", *got, tt.want)
 			}
 		})

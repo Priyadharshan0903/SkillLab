@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Priyadharshan0903/SkillLab/internal/config"
 	"github.com/Priyadharshan0903/SkillLab/internal/skill"
@@ -28,9 +29,11 @@ type Index struct {
 }
 
 type Entry struct {
+	Text        string   `json:"-"` // SKILL.md, loaded only for search
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Tags        []string `json:"tags"`
+	Triggers    []string `json:"triggers,omitempty"`
 	Agents      []string `json:"agents"`
 	Path        string   `json:"path"`
 	Hash        string   `json:"hash"`
@@ -83,6 +86,7 @@ func entry(dir string, knownAgents []string) (*Entry, error) {
 		Name:        s.Name,
 		Description: s.Description,
 		Tags:        append([]string{}, s.Tags...),
+		Triggers:    s.Triggers,
 		Agents:      agents,
 		Path:        "skills/" + s.Name,
 		Hash:        hash,
@@ -127,21 +131,43 @@ func Search[T any](items []T, entry func(T) Entry, words []string) []T {
 		matched, score int
 	}
 	words = strings.Fields(strings.ToLower(strings.Join(words, " ")))
+	query := strings.Join(words, " ")
 	var hits []hit
 	best := 0
 	for _, item := range items {
 		e, h := entry(item), hit{item: item}
 		name, desc, tags := strings.ToLower(e.Name), strings.ToLower(e.Description), strings.ToLower(strings.Join(e.Tags, "\n"))
+		// An explicit phrase beats incidental matches, even in the skill name.
+		if slices.ContainsFunc(e.Triggers, func(t string) bool {
+			return strings.EqualFold(strings.Join(strings.Fields(t), " "), query)
+		}) {
+			h.score = 32 * len(words)
+		}
+		triggers := strings.ToLower(strings.Join(e.Triggers, "\n"))
+		body := strings.ToLower(e.Text)
+		tokens := strings.FieldsFunc(name+" "+triggers+" "+tags+" "+desc+" "+body, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 		for _, w := range words {
 			score := 0
-			if strings.Contains(name, w) {
-				score += 4
-			}
-			if strings.Contains(tags, w) {
-				score += 2
-			}
-			if strings.Contains(desc, w) {
-				score++
+			switch {
+			case name == w:
+				score = 32
+			case strings.Contains(name, w):
+				score = 16
+			case strings.Contains(triggers, w):
+				score = 12
+			case strings.Contains(tags, w):
+				score = 8
+			case strings.Contains(desc, w):
+				score = 4
+			case strings.Contains(body, w):
+				score = 2
+			default:
+				for _, token := range tokens {
+					if aliases[w] == token || closeWord(w, token) {
+						score = 1
+						break
+					}
+				}
 			}
 			if score > 0 {
 				h.matched++
@@ -167,4 +193,35 @@ func Search[T any](items []T, entry func(T) Entry, words []string) []T {
 		out[i] = h.item
 	}
 	return out
+}
+
+var aliases = map[string]string{"k8s": "kubernetes", "kubernetes": "k8s", "js": "javascript", "javascript": "js", "golang": "go", "go": "golang"}
+
+// closeWord accepts one insertion, deletion, replacement or adjacent swap.
+// Short words produce too many unrelated hits.
+func closeWord(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 4 || len(a) < 4 {
+		return false
+	}
+	x, y := []rune(a), []rune(b)
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	if len(x) < 4 || len(y)-len(x) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(x) && x[i] == y[i] {
+		i++
+	}
+	if i == len(x) {
+		return true
+	}
+	if len(x) < len(y) {
+		return slices.Equal(x[i:], y[i+1:])
+	}
+	return slices.Equal(x[i+1:], y[i+1:]) || (i+1 < len(x) && x[i] == y[i+1] && x[i+1] == y[i] && slices.Equal(x[i+2:], y[i+2:]))
 }

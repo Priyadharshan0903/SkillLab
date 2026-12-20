@@ -115,7 +115,7 @@ func (a *app) listCmd() *cobra.Command {
 func (a *app) searchCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "search <words>...",
-		Short: "Find skills by name, description or tag",
+		Short: "Search names, tags, descriptions and SKILL.md text",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, words []string) error {
 			if strings.TrimSpace(strings.Join(words, "")) == "" {
@@ -125,7 +125,51 @@ func (a *app) searchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			a.printEntries(index.Search(list, func(l listed) index.Entry { return l.Entry }, words), "No skills match.")
+			// Verify the indexed triggers against the current file before offering
+			// a match to an agent. A removed skill must never be advertised.
+			live := list[:0]
+			for _, item := range list {
+				if err := skill.ValidateName(item.Name); err != nil {
+					return err
+				}
+				src, err := a.findSource(item.Source)
+				if err != nil {
+					return err
+				}
+				dir, ok := source.SkillDir(a.sourceDir(src), item.Name)
+				if !ok {
+					continue
+				}
+				path := filepath.Join(dir, skill.FileName)
+				info, err := os.Lstat(path)
+				if err != nil {
+					return err
+				}
+				if !info.Mode().IsRegular() {
+					continue
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				meta, err := skill.ParseFile(dir, data)
+				if err != nil {
+					return err
+				}
+				if meta.Name != item.Name {
+					return fmt.Errorf("%s: name does not match %s", path, item.Name)
+				}
+				item.Description = meta.Description
+				item.Triggers = meta.Triggers
+				item.Tags = append([]string{}, meta.Tags...)
+				item.Agents = meta.Agents
+				if len(item.Agents) == 0 {
+					item.Agents = target.Agents()
+				}
+				item.Text = string(data)
+				live = append(live, item)
+			}
+			a.printEntries(index.Search(live, func(l listed) index.Entry { return l.Entry }, words), "No skills match.")
 			return nil
 		},
 	}
@@ -165,6 +209,9 @@ name: %s
 # Say what the skill does and when an agent should use it.
 description: ""
 tags: []
+# Optional phrases for skl catalog
+# metadata:
+#   triggers: ["my custom request"]
 ---
 
 # %s

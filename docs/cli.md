@@ -102,7 +102,7 @@ skl update
 skl update
 ```
 
-This updates your global skills, plus the project you are in. Run `skl sync` in your other projects.
+This updates your global skills, plus the project you are in. Use `skl status --all` to check all known projects and `skl update --all` to update them.
 
 ### Have a skill in every project
 
@@ -175,7 +175,36 @@ Lists every skill in your library with its description.
 
 ### `skl search <words>...`
 
-Searches names, descriptions and tags. Skills matching every word are shown. If there are none, you get those matching any word.
+Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`. Lower-ranked matches include common aliases such as k8s and Kubernetes, and single-character typos or swaps in words at least four characters long. Search results omit the body text. Skills matching every word are shown. If there are none, you get those matching any word.
+
+### `skl catalog`
+
+Preview the description that agents see for the global SkillLab skill. Only skills with explicit triggers in the same library are included. A custom greeting could use the following frontmatter.
+
+```yaml
+---
+name: my-first-skill
+description: Give a pirate greeting.
+metadata:
+  triggers: ["hello skl"]
+---
+```
+
+Use the [example SkillLab skill](../examples/skilllab/SKILL.md) as a starting point for `skills/skilllab/SKILL.md` in your library. Keep its description on one line. Choose short, distinctive phrases and review them before writing. Duplicate phrases across skills and descriptions over 1,024 characters are rejected.
+
+```sh
+skl catalog           # preview from the current library files
+skl catalog --write   # update the source description and index.json
+skl sync -g           # refresh an existing global installation
+```
+
+For a first installation, run `skl add -g skilllab` in place of the sync. Use `--source <repo>` to select a library. Repeat the preview, write and sync after changing triggers. Start a fresh agent session to load the description. These commands do not publish changes.
+
+A trigger helps the agent choose a skill. The agent still decides whether to search. The example checks the requested phrase and source before installing and skips quoted examples and unrelated greetings.
+
+### `skl show <name>`
+
+Reads the full local skill without installing or running anything. Use `--source <repo>` to disambiguate. The JSON result includes the source, file path, content and script names. It works offline and lets a read-only session use instructions without writing project files.
 
 ### `skl add <name>...`
 
@@ -205,9 +234,28 @@ Makes the installed skills match `.skilllab.json`: installs what is missing, upd
 | `--global`, `-g` | Sync your global skills instead of this project |
 | `--force` | Replace or remove installed copies even if you edited them |
 
+### `skl status`
+
+Compares configured global and current project copies against the default branch of each trusted remote in a temporary clone. It leaves your source clones, project files and installed skills alone. The timestamp is the last remote commit affecting the skill folder. An unreachable remote produces an error.
+
+Use `-g` for global skills alone or `--all` to include all known projects. Each shared installation path appears once. With `--json`, read the `skills` array.
+
+| Status | Meaning |
+|---|---|
+| `up_to_date` | Matches the remote |
+| `out_of_date` | Installed content differs from the remote |
+| `edited` | The installed copy changed or its marker is unreadable |
+| `unpublished` | The installed copy matches uncommitted library changes and differs from the remote |
+| `missing` | Configured but absent locally |
+| `pending_removal` | Managed copy no longer requested by this configuration |
+| `missing_remote` | No configured remote contains the skill |
+| `unmanaged` | A folder exists that SkillLab does not manage |
+
 ### `skl update`
 
 Pulls every skills repo, then syncs your global skills and the current project. `--force` works as it does for `skl sync`.
+
+Pass `--all` to include projects recorded in `~/.skilllab/projects.json`. SkillLab remembers a project after you change its configuration or successfully sync it. Run `skl sync` once in older projects to register them. Deleted projects and missing project files are skipped. No disk scan is performed. The command checks all project plans and installation destinations before applying changes. It rejects shared folders across scopes and external project links with `--all`. A later disk failure can still interrupt copying. Review `skl status --all` first, especially before using `--force`.
 
 ### `skl agents [name]...`
 

@@ -207,15 +207,18 @@ Stage 1 starts on Sunday 20 December on the personal Mac, and the goal for the f
 
 **Next: before stage 2**
 
-- [ ] Merge the `cursor-and-secrets` branch: Cursor support, `skl agents` and the secrets check
-- [ ] Write `skl status`: check GitHub without changing anything, and show for each skill whether it is up to date, out of date, or edited here, and when it last changed
-- [ ] Have the `skilllab` skill run `skl status` before it adds or changes skills
-- [ ] Find a way to update every project on a Mac, because `skl update` covers only global skills and the current project
-- [ ] Improve `skl search`: rank results, handle similar words and typos, and search the full SKILL.md
-- [ ] Test that an agent searches the library without being told to
-- [ ] Make sure agents can find `skl`: add its folder to `~/.zshenv`, because some apps don't load `~/.zshrc`
+- [x] Merge the `cursor-and-secrets` branch: Cursor support, `skl agents` and the secrets check
+- [x] Write `skl status`: check GitHub without changing anything, and show for each skill whether it is up to date, out of date, or edited here, and when it last changed
+- [x] Have the `skilllab` skill run `skl status` before it adds or changes skills
+- [x] Find a way to update every project on a Mac, because `skl update` covers only global skills and the current project
+- [x] Improve `skl search`: rank results, handle similar words and typos, and search the full SKILL.md
+- [x] Verify automatic search in fresh Codex sessions with explicit triggers and a read-only fallback
+- [ ] Verify automatic installation in a writable agent session and repeat discovery tests in Claude Code and Cursor
+- [x] Make sure agents can find `skl`: add its folder to `~/.zshenv`, because some apps don't load `~/.zshrc`
 - [ ] Decide how to clear out skills that pile up in a project
 - [ ] Choose one home for `english-coach`, `kubernetes-daily-lessons` and `rust-daily-lessons`: claude.ai or the library, not both
+
+Run `skl sync` once in older projects to register them for `skl status --all` and `skl update --all`. The meta-skill and zsh setup have been tested locally on the personal Mac.
 
 **Done when**
 

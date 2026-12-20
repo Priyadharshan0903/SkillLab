@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -38,6 +40,10 @@ func (a *app) scope(global bool) (*scope, error) {
 	if err != nil {
 		return nil, err
 	}
+	return a.projectScope(root)
+}
+
+func (a *app) projectScope(root string) (*scope, error) {
 	p, exists, err := config.LoadProject(root, a.machine.Agents)
 	if err != nil {
 		return nil, err
@@ -65,6 +71,10 @@ var errNotFound = errors.New("skill not found")
 
 // resolve finds the one source that has a skill.
 func (a *app) resolve(name string, sourceIDs []string) (target.Wanted, error) {
+	return a.resolveIn(name, sourceIDs, a.sourceDir)
+}
+
+func (a *app) resolveIn(name string, sourceIDs []string, dirFor func(config.Source) string) (target.Wanted, error) {
 	var w target.Wanted
 	if err := skill.ValidateName(name); err != nil {
 		return w, err
@@ -74,7 +84,7 @@ func (a *app) resolve(name string, sourceIDs []string) (target.Wanted, error) {
 		if err != nil {
 			return w, err
 		}
-		dir, ok := source.SkillDir(a.sourceDir(src), name)
+		dir, ok := source.SkillDir(dirFor(src), name)
 		if !ok {
 			continue
 		}
@@ -121,6 +131,7 @@ type result struct {
 	Scope   string          `json:"scope"`
 	Root    string          `json:"root"`
 	Actions []target.Action `json:"actions"`
+	Warning string          `json:"warning,omitempty"`
 }
 
 func newResult(s *scope, actions []target.Action) result {
@@ -144,12 +155,20 @@ func conflicts(actions []target.Action) int {
 // report prints what happened and returns an error if anything was left alone.
 func (a *app) report(results ...result) error {
 	left := 0
-	for _, r := range results {
+	for i, r := range results {
 		left += conflicts(r.Actions)
+		if r.Scope == "project" && conflicts(r.Actions) == 0 {
+			if err := a.remember(r.Root); err != nil {
+				results[i].Warning = fmt.Sprintf("Project synced, but could not register it for --all: %v", err)
+			}
+		}
 	}
 	a.print(map[string]any{"ok": left == 0, "results": results}, func() {
 		for _, r := range results {
 			a.printResult(r)
+			if r.Warning != "" {
+				a.printf("Warning: %s\n", plain(r.Warning))
+			}
 		}
 		if left > 0 {
 			a.printf("\nLeft alone: %d. See the reasons above.\n", left)
@@ -339,7 +358,7 @@ func (a *app) syncCmd() *cobra.Command {
 }
 
 func (a *app) updateCmd() *cobra.Command {
-	var force bool
+	var force, all bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Pull every skills repo, then sync your global skills and this project",
@@ -357,32 +376,111 @@ func (a *app) updateCmd() *cobra.Command {
 			if len(failed) > 0 {
 				return fmt.Errorf("no installed skills were changed: %w", errors.Join(failed...))
 			}
-			global, err := a.scope(true)
+			scopes, err := a.updateScopes(false, all)
 			if err != nil {
 				return err
 			}
-			scopes := []*scope{global}
-			// Outside a project, updating the global skills is all there is to do.
-			if _, err := config.FindProject(a.cwd, a.home); err == nil {
-				project, err := a.scope(false)
-				if err != nil {
-					return err
-				}
-				if project.exists {
-					scopes = append(scopes, project)
-				}
-			}
 			var results []result
+			var actions []target.Action
 			for _, s := range scopes {
-				r, err := a.sync(s, force)
+				plan, err := a.plan(s, nil, force)
 				if err != nil {
-					return err
+					return fmt.Errorf("no installed skills were changed: %s: %w", s.root, err)
 				}
-				results = append(results, r)
+				actions = append(actions, plan...)
+				results = append(results, newResult(s, plan))
+			}
+			if err := target.Apply(actions); err != nil {
+				return err
 			}
 			return a.report(results...)
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "replace or remove installed copies even if they were edited")
+	cmd.Flags().BoolVar(&all, "all", false, "include every known project on this machine")
 	return cmd
+}
+
+func (a *app) updateScopes(globalOnly, all bool) ([]*scope, error) {
+	global, err := a.scope(true)
+	if err != nil {
+		return nil, err
+	}
+	scopes := []*scope{global}
+	// Outside a project, updating the global skills is all there is to do.
+	if _, err := config.FindProject(a.cwd, a.home); !globalOnly && err == nil {
+		project, err := a.scope(false)
+		if err != nil {
+			return nil, err
+		}
+		if project.exists {
+			scopes = append(scopes, project)
+		}
+	}
+	if all {
+		roots, err := a.projects()
+		if err != nil {
+			return nil, err
+		}
+		for _, root := range roots {
+			if !filepath.IsAbs(root) || slices.ContainsFunc(scopes, func(s *scope) bool { return s.root == root }) {
+				continue
+			}
+			real, err := filepath.EvalSymlinks(root)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if real != root {
+				continue
+			}
+			project, err := a.projectScope(root)
+			if err != nil {
+				return nil, err
+			}
+			if project.exists {
+				scopes = append(scopes, project)
+			}
+		}
+	}
+	// A folder shared by separate projects would receive conflicting plans.
+	owners := map[string]string{}
+	for _, s := range scopes {
+		folders, err := target.Folders(s.root, s.global, s.agents, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range folders {
+			if owner, exists := owners[f.Path]; exists && owner != s.root {
+				return nil, fmt.Errorf("shared skills folder %s belongs to both %s and %s", f.Path, owner, s.root)
+			}
+			if all && !s.global {
+				rel, err := filepath.Rel(s.root, f.Path)
+				if err != nil || !filepath.IsLocal(rel) || rel == "." {
+					return nil, fmt.Errorf("skills folder %s points outside the project’s skills area in %s; review the link before using --all", f.Path, s.root)
+				}
+			}
+			owners[f.Path] = s.root
+		}
+	}
+	return scopes, nil
+}
+
+func (a *app) projects() ([]string, error) {
+	var roots []string
+	err := config.ReadJSON(filepath.Join(a.home, ".skilllab", "projects.json"), &roots, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return roots, err
+}
+
+func (a *app) remember(root string) error {
+	roots, err := a.projects()
+	if err != nil || slices.Contains(roots, root) {
+		return err
+	}
+	return config.WriteJSON(filepath.Join(a.home, ".skilllab", "projects.json"), append(roots, root))
 }

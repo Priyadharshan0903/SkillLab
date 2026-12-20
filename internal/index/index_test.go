@@ -81,3 +81,40 @@ func TestSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestTriggerSearch(t *testing.T) {
+	repo := t.TempDir()
+	addSkill(t, repo, "hello-skl", "description: one")
+	addSkill(t, repo, "pirate", "description: two\nmetadata:\n  triggers: [Hello SKL, ahoy matey]")
+	idx, err := Build(repo, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Save(repo, idx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(repo, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(data), `"triggers"`) != 1 {
+		t.Fatalf("unexpected trigger fields in %s", data)
+	}
+	idx, err = Load(repo, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]string{
+		"hELLo   skl": "pirate hello-skl",
+		"skl hello":   "hello-skl pirate",
+		"matey":       "pirate",
+	} {
+		var names []string
+		for _, e := range Search(idx.Skills, func(e Entry) Entry { return e }, []string{query}) {
+			names = append(names, e.Name)
+		}
+		if strings.Join(names, " ") != want {
+			t.Errorf("Search(%q) = %v, want %s", query, names, want)
+		}
+	}
+}
