@@ -36,6 +36,7 @@ If the project is read-only or installation is denied, respect the restriction. 
 - `skl sync`: install what `.skilllab.json` lists
 - `skl update`: pull the library and sync global skills and this project
 - `skl update --all`: include all known projects when requested
+- `skl uninstall`: remove everything `skl` added to this machine. Run it only when the user asks for exactly that. Show them `skl uninstall --dry-run` first, and never add `--force` yourself. Leave each project's `.skilllab.json`: it belongs to the project, and other people may use it.
 
 ## Changing the library
 
