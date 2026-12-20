@@ -107,7 +107,7 @@ func Load(repo string, knownAgents []string) (*Index, error) {
 		return nil, err
 	}
 	if idx.Version != version {
-		return nil, fmt.Errorf("%s has version %d, but this skl reads version %d", filepath.Join(repo, FileName), idx.Version, version)
+		return nil, fmt.Errorf("%s has version %d, but this skl reads version %d; run: brew upgrade skl", filepath.Join(repo, FileName), idx.Version, version)
 	}
 	return &idx, nil
 }

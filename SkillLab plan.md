@@ -215,6 +215,9 @@ Stage 1 starts on Sunday 20 December on the personal Mac, and the goal for the f
 - [x] Verify automatic search in fresh Codex sessions with explicit triggers and a read-only fallback
 - [ ] Verify automatic installation in a writable agent session and repeat discovery tests in Claude Code and Cursor
 - [x] Make sure agents can find `skl`: add its folder to `~/.zshenv`, because some apps don't load `~/.zshrc`
+- [x] Prepare releases: MIT licence, `skl --version`, test and release workflows, Homebrew formula
+- [ ] Check Workday's side-project policy, then publish a fresh public repo without this plan or the old history
+- [ ] Create the public `homebrew-tap` repo, add the release key and publish v0.1.0
 - [ ] Decide how to clear out skills that pile up in a project
 - [ ] Choose one home for `english-coach`, `kubernetes-daily-lessons` and `rust-daily-lessons`: claude.ai or the library, not both
 
@@ -243,6 +246,6 @@ The biggest risk is security: skills are instructions and scripts that an agent 
 
 - [ ] Where does Codex read project and global skills today?
 - [ ] Does Claude Code’s plugin marketplace already cover part of this?
-- [ ] Open-source the CLI and keep the service private, or keep both private?
+- [x] Open-source the CLI and keep the service private, or keep both private? The CLI will be open source under the MIT licence.
 - [ ] Product name: keep SkillLab or pick another?
 - [ ] Pending: how to get skills into Claude Desktop and ChatGPT without making ZIP files by hand

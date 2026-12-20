@@ -6,13 +6,13 @@ Keep all your agent skills in one git repo, and install only the ones each proje
 
 ## Install
 
-Needs Go and git.
-
 ```sh
-go install ./cmd/skl
+brew install priyadharshan0903/tap/skl
 ```
 
-This puts `skl` in `$(go env GOPATH)/bin`, which must be on your `PATH`.
+To get a newer version later, run `brew upgrade skl`.
+
+To build it yourself instead, you need Go. From a clone of this repo, run `go install ./cmd/skl`. This puts `skl` in `$(go env GOPATH)/bin`, which must be on your `PATH`.
 
 ## Use
 
@@ -76,4 +76,8 @@ agents: [claude-code]   # leave out to support every agent
 go test ./...
 ```
 
-Agent folders are defined in `internal/target/targets.json`.
+Agent folders are defined in `internal/target/targets.json`. [Releasing](docs/releasing.md) explains how to publish a version.
+
+## License
+
+[MIT](LICENSE)
