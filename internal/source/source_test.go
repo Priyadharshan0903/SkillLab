@@ -10,6 +10,7 @@ func TestParse(t *testing.T) {
 	tests := []struct{ in, id, url string }{
 		{"github.com/Owner/my-skills", id, "git@github.com:Owner/my-skills.git"},
 		{"GitHub.com/Owner/my-skills.git", id, "git@GitHub.com:Owner/my-skills.git"},
+		{"github.com/Owner/my-skills/.git", id, "git@github.com:Owner/my-skills/.git"},
 		{"git@github.com:Owner/my-skills.git", id, "git@github.com:Owner/my-skills.git"},
 		{"https://github.com/Owner/my-skills", id, "https://github.com/Owner/my-skills"},
 		{"https://github.com/Owner/my-skills.git/", id, "https://github.com/Owner/my-skills.git/"},

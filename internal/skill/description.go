@@ -9,10 +9,14 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 )
 
-// SetDescription changes only a single-line description. Round-tripping the
-// entire YAML document would also reformat the author's other fields.
+const descriptionKey = "description:"
+
+var errMultilineDescription = errors.New("use a single-line description in skilllab/SKILL.md before generating the catalogue")
+
 func SetDescription(dir, description string) error {
 	path := filepath.Join(dir, FileName)
 	info, err := os.Lstat(path)
@@ -26,60 +30,66 @@ func SetDescription(dir, description string) error {
 	if err != nil {
 		return err
 	}
+	updated, err := replaceDescription(data, description)
+	if err != nil {
+		return err
+	}
+	return fileio.WriteAtomic(path, updated, info.Mode().Perm())
+}
+
+func replaceDescription(data []byte, description string) ([]byte, error) {
 	block, err := frontmatterBlock(data)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(block, &doc); err != nil {
-		return err
+	var document yaml.Node
+	if err := yaml.Unmarshal(block, &document); err != nil {
+		return nil, err
 	}
-	unsupported := errors.New("use a single-line description in skilllab/SKILL.md before generating the catalogue")
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return unsupported
+	current := singleLineDescription(&document)
+	if current == nil {
+		return nil, errMultilineDescription
 	}
-	fields := doc.Content[0].Content
 	lines := bytes.Split(data, []byte("\n"))
-	var next []byte
+	oldLine := string(lines[current.Line])
+	if !strings.HasPrefix(oldLine, descriptionKey) {
+		return nil, errMultilineDescription
+	}
+	quoted, err := json.Marshal(description)
+	if err != nil {
+		return nil, err
+	}
+	newLine := descriptionKey + " " + string(quoted)
+	if current.LineComment != "" {
+		newLine += " " + current.LineComment
+	}
+	if strings.HasSuffix(oldLine, "\r") {
+		newLine += "\r"
+	}
+	lines[current.Line] = []byte(newLine)
+	updated := bytes.Join(lines, []byte("\n"))
+
+	if reparsed, err := parse(updated); err != nil || reparsed.Description != description {
+		return nil, errMultilineDescription
+	}
+	return updated, nil
+}
+
+func singleLineDescription(document *yaml.Node) *yaml.Node {
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	fields := document.Content[0].Content
 	for i := 0; i < len(fields); i += 2 {
-		if fields[i].Value != "description" {
+		key, value := fields[i], fields[i+1]
+		if key.Value != "description" {
 			continue
 		}
-		value := fields[i+1]
-		if fields[i].Line != value.Line || value.Kind != yaml.ScalarNode || value.Anchor != "" || value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-			return unsupported
+		isBlock := value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
+		if key.Line != value.Line || value.Kind != yaml.ScalarNode || value.Anchor != "" || isBlock {
+			return nil
 		}
-		line := string(lines[value.Line])
-		if !strings.HasPrefix(line, "description:") {
-			return unsupported
-		}
-		encoded, err := json.Marshal(description)
-		if err != nil {
-			return err
-		}
-		replacement := "description: " + string(encoded)
-		if value.LineComment != "" {
-			replacement += " " + value.LineComment
-		}
-		if strings.HasSuffix(line, "\r") {
-			replacement += "\r"
-		}
-		lines[value.Line] = []byte(replacement)
-		next = bytes.Join(lines, []byte("\n"))
-		break
+		return value
 	}
-	check, err := parse(next)
-	if err != nil || check.Description != description {
-		return unsupported
-	}
-	tmp, err := os.CreateTemp(dir, ".skilllab-description-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(next)
-	if err = errors.Join(err, tmp.Chmod(info.Mode().Perm()), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return nil
 }

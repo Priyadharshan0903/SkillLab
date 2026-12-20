@@ -27,7 +27,6 @@ jobs:
       - name: Update the Homebrew tap
         env:
           GH_TOKEN: ${{ github.token }}
-          # A deploy key that can only write to the tap.
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           umask 077

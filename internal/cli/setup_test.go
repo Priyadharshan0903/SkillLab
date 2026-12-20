@@ -25,12 +25,11 @@ func TestSetup(t *testing.T) {
 	if out := e.ok("setup"); strings.Contains(out, "skl push") {
 		t.Errorf("a second setup must not add the skill again: %q", out)
 	}
-	e.ok("push") // the built-in skill is valid and contains no secrets
+	e.ok("push")
 	if !strings.Contains(e.git(bare, "ls-tree", "-r", "--name-only", "HEAD"), "skills/skilllab/SKILL.md") {
 		t.Error("the skill was not published")
 	}
 
-	// A customised copy in the library is kept.
 	library := filepath.Join(clone, "skills", "skilllab", "SKILL.md")
 	custom := strings.Replace(e.read(library), "# SkillLab", "# My SkillLab", 1)
 	e.write(library, custom)
@@ -39,7 +38,6 @@ func TestSetup(t *testing.T) {
 		t.Error("setup should install the library's own copy and leave it alone")
 	}
 
-	// A hand-made global skill is never replaced.
 	e.ok("remove", "--global", "skilllab")
 	mine := filepath.Join(e.globalClaude, "skilllab", "SKILL.md")
 	e.write(mine, "my own")
@@ -49,7 +47,6 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// The second machine's clone is older than the skill published by the first.
 func TestSetupUsesPublishedSkill(t *testing.T) {
 	e := newEnv(t)
 	bare, clone := e.remote()
@@ -87,7 +84,6 @@ func TestSetupNeedsASourceAndAgents(t *testing.T) {
 	e.installed(e.globalClaude, "skilllab")
 }
 
-// claudeFiles writes a settings.json and CLAUDE.md that the user already has.
 func claudeFiles(e *env) (settings, notes string) {
 	claude := filepath.Join(e.home, ".claude")
 	settings, notes = filepath.Join(claude, "settings.json"), filepath.Join(claude, "CLAUDE.md")
@@ -96,7 +92,6 @@ func claudeFiles(e *env) (settings, notes string) {
 	return settings, notes
 }
 
-// pretend there is a terminal, and type answer at the prompt.
 func pretend(t *testing.T, answer string) {
 	oldIn, oldTerm := stdin, isTerminal
 	stdin, isTerminal = strings.NewReader(answer), func() bool { return true }
@@ -125,7 +120,6 @@ func TestSetupHookAndClaudeMD(t *testing.T) {
 		t.Errorf("CLAUDE.md should keep the user's text and add the block:\n%s", text)
 	}
 
-	// Running it again is the refresh: nothing changes, and nothing is asked.
 	if out := e.ok("setup", "--hook", "--claude-md"); strings.Contains(out, "created") || strings.Contains(out, "updated") {
 		t.Errorf("a second setup should change nothing, got:\n%s", out)
 	}
@@ -147,7 +141,6 @@ func TestSetupAsksFirst(t *testing.T) {
 	settings, notes := claudeFiles(e)
 	before := e.read(settings)
 
-	// No terminal and no --yes: refuse, and change nothing at all.
 	e.fails("needs a yes", "setup", "--hook", "--claude-md")
 	e.fails("needs a yes", "setup", "--hook", "--json")
 	if e.read(settings) != before {
@@ -155,7 +148,6 @@ func TestSetupAsksFirst(t *testing.T) {
 	}
 	e.installed(e.globalClaude)
 
-	// "n" at the prompt: the diff was shown, the files stay, the skill still installs.
 	pretend(t, "n\n")
 	out := e.ok("setup", "--hook", "--claude-md")
 	for _, want := range []string{"will be updated", "+ ", "skl hook session", "skl:begin", "[y/N]", "Left your agent's files alone"} {
@@ -168,7 +160,6 @@ func TestSetupAsksFirst(t *testing.T) {
 	}
 	e.installed(e.globalClaude, "skilllab")
 
-	// "y" writes them.
 	pretend(t, "y\n")
 	e.ok("setup", "--hook", "--claude-md")
 	if !strings.Contains(e.read(settings), "skl hook session") || !strings.Contains(e.read(notes), "skl:begin") {
@@ -206,7 +197,6 @@ func TestSetupDryRun(t *testing.T) {
 
 func TestSetupShow(t *testing.T) {
 	e := newEnv(t)
-	// Works before anything is set up, and changes nothing.
 	if out := e.ok("setup", "--show"); strings.Contains(out, "[ok]") || !strings.Contains(out, "[--] session hook") {
 		t.Errorf("show on a new machine:\n%s", out)
 	}
@@ -234,7 +224,6 @@ func TestSetupUninstall(t *testing.T) {
 	originalNotes := e.read(notes)
 	e.ok("setup", "--hook", "--claude-md", "--yes")
 
-	// Just the hook: the note and the skill stay.
 	e.ok("setup", "--uninstall", "--hook", "--yes")
 	if strings.Contains(e.read(settings), "skl hook session") || !strings.Contains(e.read(settings), "keep me") {
 		t.Errorf("the hook should go and the user's hook stay:\n%s", e.read(settings))
@@ -244,7 +233,6 @@ func TestSetupUninstall(t *testing.T) {
 	}
 	e.installed(e.globalClaude, "skilllab")
 
-	// Everything else, but "n" at the prompt cancels all of it.
 	e.ok("setup", "--hook", "--yes")
 	e.fails("needs a yes", "setup", "--uninstall")
 	pretend(t, "n\n")
@@ -266,7 +254,6 @@ func TestSetupUninstall(t *testing.T) {
 	e.installed(e.globalClaude)
 	e.installed(filepath.Join(e.home, ".agents", "skills"))
 
-	// Nothing left to remove: no error, no prompt.
 	e.ok("setup", "--uninstall")
 	if out := e.ok("setup", "--show"); strings.Contains(out, "[ok]") {
 		t.Errorf("nothing should be left:\n%s", out)
@@ -288,7 +275,6 @@ func TestSetupLeavesUnreadableSettingsAlone(t *testing.T) {
 	}
 }
 
-// A second Claude account keeps its skills, settings and notes in CLAUDE_CONFIG_DIR.
 func TestSetupFollowsClaudeConfigDir(t *testing.T) {
 	e := newEnv(t)
 	e.remote()
@@ -317,7 +303,6 @@ func TestSetupHookNeedsClaudeCode(t *testing.T) {
 	e.fails("Claude Code", "setup", "--hook", "--yes")
 }
 
-// skl hook session tells the agent about skl, and warns when it can't see skilllab.
 func TestHookSession(t *testing.T) {
 	e := newEnv(t)
 	session := func() string {
@@ -341,20 +326,17 @@ func TestHookSession(t *testing.T) {
 	if ctx := session(); strings.Contains(ctx, "NOTE") {
 		t.Errorf("with skilllab installed there is nothing to warn about: %s", ctx)
 	}
-	// A broken skl config must not break the agent's session.
 	e.write(filepath.Join(e.home, ".skilllab", "config.json"), "{ broken")
 	e.fails("", "list")
 	session()
-	// The hook looks where this Claude Code reads skills.
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(e.home, "other"))
 	if ctx := session(); !strings.Contains(ctx, filepath.Join(e.home, "other", "skills")) {
 		t.Errorf("the warning should name the folder this Claude Code reads: %s", ctx)
 	}
 }
 
-// Agents often run commands with stdin on /dev/null or a pipe; neither can answer a prompt.
 func TestIsTerminalRejectsDevNullAndPipes(t *testing.T) {
-	real := isTerminal // not replaced here: this test doesn't call newEnv
+	real := isTerminal
 	old := os.Stdin
 	t.Cleanup(func() { os.Stdin = old })
 
@@ -379,7 +361,6 @@ func TestIsTerminalRejectsDevNullAndPipes(t *testing.T) {
 	}
 }
 
-// Found in verification: a setup that fails must not have written the agent's files first.
 func TestSetupWritesNothingWhenTheSkillStepFails(t *testing.T) {
 	e := newEnv(t)
 	e.ok("init", "--repo", e.repo)
@@ -400,11 +381,10 @@ func TestSetupWritesNothingWhenTheSkillStepFails(t *testing.T) {
 	}
 }
 
-// Found in verification: removing the skill needs a yes too, and shows in the preview.
 func TestUninstallAsksBeforeRemovingTheSkill(t *testing.T) {
 	e := newEnv(t)
 	e.remote()
-	e.ok("setup") // the skill only: no hook or note to remove
+	e.ok("setup")
 
 	out := e.ok("setup", "--uninstall", "--dry-run")
 	if !strings.Contains(out, "would be removed") || !strings.Contains(out, "skilllab") {
@@ -424,12 +404,11 @@ func TestUninstallAsksBeforeRemovingTheSkill(t *testing.T) {
 	e.installed(e.globalClaude)
 }
 
-// Found in verification: uninstalling from a settings.json that skl created made a pointless backup.
 func TestUninstallMakesNoBackup(t *testing.T) {
 	e := newEnv(t)
 	e.remote()
 	settings := filepath.Join(e.home, ".claude", "settings.json")
-	e.ok("setup", "--hook", "--yes") // creates settings.json: nothing to back up
+	e.ok("setup", "--hook", "--yes")
 	e.ok("setup", "--uninstall", "--hook", "--yes")
 	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
 		t.Error("uninstall should not write a backup")
@@ -455,7 +434,6 @@ func TestSetupRefusesNullSettings(t *testing.T) {
 	}
 }
 
-// Found in re-verification: two libraries with skilllab failed only after the files were written.
 func TestSetupWritesNothingWhenTwoLibrariesHaveTheSkill(t *testing.T) {
 	e := newEnv(t)
 	e.ok("init", "--repo", e.repo)

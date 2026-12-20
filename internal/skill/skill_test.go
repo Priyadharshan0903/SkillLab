@@ -64,7 +64,7 @@ func TestHashAndCopy(t *testing.T) {
 	base := hash(t, src)
 
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Copy(src, dst); err != nil {
+	if err := copyFiles(src, dst); err != nil {
 		t.Fatal(err)
 	}
 	if hash(t, dst) != base {
@@ -96,7 +96,7 @@ func TestSymlinksAreRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Copy(src, dst); err == nil || !strings.Contains(err.Error(), "symlink") {
+	if err := copyFiles(src, dst); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Errorf("error = %v", err)
 	}
 	if _, err := os.Stat(dst); err == nil {
@@ -127,12 +127,10 @@ func TestSecrets(t *testing.T) {
 	dir := t.TempDir()
 	body := strings.Repeat("Ab1", 30)
 	for name, content := range map[string]string{
-		// Safe: samples, documentation and ordinary files.
-		"SKILL.md":         "Set AKIAIOSFODNN7EXAMPLE, ghp_xxx or -----BEGIN PRIVATE KEY-----\n...\n",
-		".env.example":     "TOKEN=\n",
-		"assets/logo.png":  "\x89PNG\x00",
-		"references/id.md": "id_rsa",
-		// Not safe.
+		"SKILL.md":           "Set AKIAIOSFODNN7EXAMPLE, ghp_xxx or -----BEGIN PRIVATE KEY-----\n...\n",
+		".env.example":       "TOKEN=\n",
+		"assets/logo.png":    "\x89PNG\x00",
+		"references/id.md":   "id_rsa",
 		".env":               "A=1",
 		"config/.ENV.local":  "A=1",
 		"keys/id_ed25519":    "x",

@@ -1,0 +1,178 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Priyadharshan0903/SkillLab/examples"
+	"github.com/Priyadharshan0903/SkillLab/internal/agentcfg"
+	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
+	"github.com/Priyadharshan0903/SkillLab/internal/target"
+)
+
+const (
+	actionCreated   = "created"
+	actionUpdated   = "updated"
+	actionUnchanged = "unchanged"
+)
+
+var (
+	stdin      io.Reader = os.Stdin
+	isTerminal           = stdinIsTerminal
+)
+
+type fileChange struct {
+	Action string `json:"action"`
+	Path   string `json:"path"`
+	Diff   string `json:"diff,omitempty"`
+}
+
+type fileEdit struct {
+	path       string
+	oldContent []byte
+	newContent []byte
+	keepBackup bool
+}
+
+func (e fileEdit) action() string {
+	switch {
+	case bytes.Equal(e.oldContent, e.newContent):
+		return actionUnchanged
+	case e.oldContent == nil:
+		return actionCreated
+	}
+	return actionUpdated
+}
+
+func claudeFilePaths(claudeDir string) (settings, note string) {
+	return filepath.Join(claudeDir, "settings.json"), filepath.Join(claudeDir, "CLAUDE.md")
+}
+
+func (a *app) planClaudeEdits(options setupOptions, uninstall bool) ([]fileEdit, error) {
+	settingsPath, notePath := claudeFilePaths(target.ClaudeDir(a.home))
+	var edits []fileEdit
+	if options.hook {
+		updateSettings := agentcfg.SetSessionHook
+		if uninstall {
+			updateSettings = agentcfg.RemoveSessionHook
+		}
+		edit, err := planEdit(settingsPath, updateSettings)
+		if err != nil {
+			return nil, err
+		}
+		edit.keepBackup = !uninstall && edit.oldContent != nil
+		edits = append(edits, edit)
+	}
+	if options.claudeNote {
+		edit, err := planEdit(notePath, func(text []byte) ([]byte, error) {
+			if uninstall {
+				updated, err := agentcfg.RemoveNote(string(text))
+				return []byte(updated), err
+			}
+			updated, err := agentcfg.SetNote(string(text), string(examples.ClaudeNote))
+			return []byte(updated), err
+		})
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, edit)
+	}
+	return edits, nil
+}
+
+func planEdit(path string, update func(content []byte) ([]byte, error)) (fileEdit, error) {
+	oldContent, err := readFileIfExists(path)
+	if err != nil {
+		return fileEdit{}, err
+	}
+	newContent, err := update(oldContent)
+	return fileEdit{path: path, oldContent: oldContent, newContent: newContent}, err
+}
+
+func describeEdits(edits []fileEdit) []fileChange {
+	var changes []fileChange
+	for _, edit := range edits {
+		change := fileChange{Action: edit.action(), Path: edit.path}
+		if change.Action != actionUnchanged {
+			change.Diff = diffLines(string(edit.oldContent), string(edit.newContent))
+		}
+		changes = append(changes, change)
+	}
+	return changes
+}
+
+func writeEdits(edits []fileEdit) ([]fileChange, error) {
+	var written []fileChange
+	for _, edit := range edits {
+		if edit.action() != actionUnchanged {
+			if backupPath := edit.path + ".skl-backup"; edit.keepBackup && !fileio.Exists(backupPath) {
+				if err := os.WriteFile(backupPath, edit.oldContent, 0o644); err != nil {
+					return nil, err
+				}
+				written = append(written, fileChange{Action: actionCreated, Path: backupPath})
+			}
+			if err := os.MkdirAll(filepath.Dir(edit.path), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(edit.path, edit.newContent, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		written = append(written, fileChange{Action: edit.action(), Path: edit.path})
+	}
+	return written, nil
+}
+
+func (a *app) previewChanges(changes []fileChange) {
+	previews := withActionPrefix(changes, "would be ")
+	a.print(map[string]any{"ok": true, "dry_run": true, "files": previews}, func() {
+		if len(previews) == 0 {
+			a.printf("Nothing to preview: --dry-run shows what --hook, --claude-md and --uninstall would change.\n")
+		}
+		for _, preview := range previews {
+			a.printf("%-14s  %s\n%s", preview.Action, a.shortPath(preview.Path), preview.Diff)
+		}
+	})
+}
+
+func (a *app) confirmChanges(changes []fileChange, alreadyConfirmed bool) (bool, error) {
+	pending := slices.DeleteFunc(slices.Clone(changes), func(change fileChange) bool { return change.Action == actionUnchanged })
+	if alreadyConfirmed || len(pending) == 0 {
+		return true, nil
+	}
+	if a.json || !isTerminal() {
+		return false, errors.New("this edits your agent's files, so it needs a yes: run it in a terminal to confirm, add --yes, or use --dry-run to preview")
+	}
+	for _, change := range withActionPrefix(pending, "will be ") {
+		a.printf("%s  %s\n%s", change.Action, a.shortPath(change.Path), change.Diff)
+	}
+	a.printf("Make these changes? [y/N] ")
+	answer, _ := bufio.NewReader(stdin).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes", nil
+}
+
+func withActionPrefix(changes []fileChange, prefix string) []fileChange {
+	prefixed := slices.Clone(changes)
+	for i := range prefixed {
+		if prefixed[i].Action != actionUnchanged {
+			prefixed[i].Action = prefix + prefixed[i].Action
+		}
+	}
+	return prefixed
+}
+
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	devNull, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(info, devNull)
+}

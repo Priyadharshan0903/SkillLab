@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Builds everything a release needs into dist/: one archive per platform,
-# checksums.txt, and skl.rb, the Homebrew formula. It publishes nothing.
-#
-# Usage: scripts/release.sh 0.1.0
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,7 +16,6 @@ mkdir dist
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# The libraries' licences must travel with the program.
 {
   echo "skl includes the software below."
   printf '\n==== Go standard library\n\n'
