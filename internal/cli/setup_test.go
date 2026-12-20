@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,8 +205,12 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") {
+		t.Errorf("show should report the missing Codex and Cursor hooks separately:\n%s", out)
+	}
+	e.ok("setup", "--codex-hook", "--cursor-hook", "--yes")
 	out := e.ok("setup", "--show")
-	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 4 {
+	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 6 {
 		t.Errorf("show after a full setup:\n%s", out)
 	}
 	var res struct {
@@ -291,7 +296,7 @@ func TestSetupFollowsClaudeConfigDir(t *testing.T) {
 			t.Errorf("%s should be in the second account: %v", name, err)
 		}
 	}
-	if out := e.ok("setup", "--show"); strings.Contains(out, "[--]") {
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 {
 		t.Errorf("show should look in the second account:\n%s", out)
 	}
 }
@@ -417,7 +422,7 @@ func TestUninstallMakesNoBackup(t *testing.T) {
 
 func TestShowRejectsOtherFlags(t *testing.T) {
 	e := newEnv(t)
-	for _, flag := range []string{"--hook", "--claude-md", "--yes", "--dry-run", "--uninstall"} {
+	for _, flag := range []string{"--hook", "--claude-md", "--codex-hook", "--cursor-hook", "--yes", "--dry-run", "--uninstall"} {
 		e.fails("none of the others can be", "setup", "--show", flag)
 	}
 }
@@ -453,5 +458,281 @@ func TestSetupWritesNothingWhenTwoLibrariesHaveTheSkill(t *testing.T) {
 	}
 	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
 		t.Error("a failed setup wrote a backup")
+	}
+}
+
+func checkSetupStopsOnConflict(t *testing.T, e *env, reason string) {
+	t.Helper()
+	settings, notes := claudeFiles(e)
+	before, beforeNotes := e.read(settings), e.read(notes)
+	e.fails(reason, "setup", "--hook", "--claude-md", "--yes")
+	if e.read(settings) != before || e.read(notes) != beforeNotes {
+		t.Error("the agent's files were written although the skill has a conflict")
+	}
+	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
+		t.Error("a failed setup wrote a backup")
+	}
+}
+
+func TestSetupWritesNothingWhenAHandMadeSkillIsThere(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	handMade := filepath.Join(e.globalClaude, "skilllab", "SKILL.md")
+	e.write(handMade, "# hand-made\n")
+	checkSetupStopsOnConflict(t, e, "skl didn't install it")
+	if e.read(handMade) != "# hand-made\n" {
+		t.Error("the hand-made skill was changed")
+	}
+}
+
+func TestSetupWritesNothingWhenTheInstalledSkillWasEdited(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("setup")
+	installed := filepath.Join(e.globalClaude, "skilllab", "SKILL.md")
+	e.write(installed, e.read(installed)+"edit\n")
+	checkSetupStopsOnConflict(t, e, "edited since it was installed")
+
+	settings, notes := claudeFiles(e)
+	e.ok("setup", "--hook", "--claude-md", "--yes", "--force")
+	if !strings.Contains(e.read(settings), "skl hook session") || !strings.Contains(e.read(notes), "skl:begin") {
+		t.Error("--force should write the agent's files")
+	}
+	if strings.HasSuffix(e.read(installed), "edit\n") {
+		t.Error("--force should replace the edited skill")
+	}
+}
+
+func TestUninstallRemovesNothingWhenTheSkillWasEdited(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	settings, notes := claudeFiles(e)
+	e.ok("setup", "--hook", "--claude-md", "--yes")
+	installed := filepath.Join(e.globalClaude, "skilllab", "SKILL.md")
+	e.write(installed, e.read(installed)+"edit\n")
+	before, beforeNotes := e.read(settings), e.read(notes)
+
+	e.fails("edited since it was installed", "setup", "--uninstall", "--yes")
+	if e.read(settings) != before || e.read(notes) != beforeNotes {
+		t.Error("a stopped uninstall should leave the hook and the note")
+	}
+	e.ok("setup", "--uninstall", "--yes", "--force")
+	e.installed(e.globalClaude)
+	if strings.Contains(e.read(settings), "skl hook session") || strings.Contains(e.read(notes), "skl:begin") {
+		t.Error("--force should remove everything")
+	}
+}
+
+func TestSettingsBackupKeepsItsPermissions(t *testing.T) {
+	for _, mode := range []os.FileMode{0o600, 0o640, 0o644} {
+		e := newEnv(t)
+		e.remote()
+		settings, _ := claudeFiles(e)
+		if err := os.Chmod(settings, mode); err != nil {
+			t.Fatal(err)
+		}
+		e.ok("setup", "--hook", "--yes")
+		for _, path := range []string{settings, settings + ".skl-backup"} {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != mode {
+				t.Errorf("%s has mode %v, want %v", filepath.Base(path), info.Mode().Perm(), mode)
+			}
+		}
+	}
+}
+
+func TestSettingsBackupFollowsALink(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	settings := filepath.Join(e.home, ".claude", "settings.json")
+	real := filepath.Join(e.home, "dotfiles", "settings.json")
+	e.write(real, "{}")
+	if err := errors.Join(os.Chmod(real, 0o600), os.MkdirAll(filepath.Dir(settings), 0o755), os.Symlink(real, settings)); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("setup", "--hook", "--yes")
+	info, err := os.Lstat(settings + ".skl-backup")
+	if err != nil || info.Mode() != 0o600 {
+		t.Errorf("the backup should be a 0600 file beside the link: %v, %v", info, err)
+	}
+}
+
+func TestSetupShowChecksOnlyAgentsTurnedOn(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	show := func() (text string, ok bool) {
+		t.Helper()
+		var res struct{ OK bool }
+		if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil {
+			t.Fatal(err)
+		}
+		return e.ok("setup", "--show"), res.OK
+	}
+
+	e.ok("agents", "--global", "claude-code")
+	e.ok("setup", "--hook", "--claude-md", "--yes")
+	if text, ok := show(); !ok || strings.Contains(text, "Codex") {
+		t.Errorf("a full setup for Claude Code alone should be ok (got %v):\n%s", ok, text)
+	}
+	e.ok("agents", "--global", "cursor")
+	e.ok("setup", "--cursor-hook", "--yes")
+	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex and Cursor") || !strings.Contains(text, "[ok] session hook") || !ok {
+		t.Errorf("show should list Cursor's skill and the hook that is still installed (got %v):\n%s", ok, text)
+	}
+}
+
+func TestSetupCodexHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	hooks := filepath.Join(e.home, ".codex", "hooks.json")
+	original := `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"keep me","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"me too"}]}]}}`
+	e.write(hooks, original)
+	if err := os.Chmod(hooks, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out := e.ok("setup", "--codex-hook", "--dry-run"); !strings.Contains(out, "would be updated") || !strings.Contains(out, "skl hook session --agent codex") {
+		t.Errorf("the dry run should show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--codex-hook")
+	if e.read(hooks) != original {
+		t.Error("hooks.json changed without a yes")
+	}
+
+	if out := e.ok("setup", "--codex-hook", "--yes"); !strings.Contains(out, "/hooks") {
+		t.Errorf("setup should say that Codex needs to trust the hook:\n%s", out)
+	}
+	added := e.read(hooks)
+	for _, want := range []string{"keep me", "me too", `"timeout": 5`, "skl hook session --agent codex"} {
+		if !strings.Contains(added, want) {
+			t.Errorf("hooks.json should contain %q:\n%s", want, added)
+		}
+	}
+	if info, err := os.Stat(hooks + ".skl-backup"); err != nil || info.Mode().Perm() != 0o600 || e.read(hooks+".skl-backup") != original {
+		t.Errorf("the backup should match the original: %v, %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".claude")); err == nil {
+		t.Error("a Codex-only setup should not write Claude Code's files")
+	}
+	if out := e.ok("setup", "--codex-hook"); !strings.Contains(out, "unchanged") || e.read(hooks) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Codex-only machine: %v, %v", res, err)
+	}
+
+	e.ok("setup", "--uninstall", "--codex-hook", "--yes")
+	if got := e.read(hooks); strings.Contains(got, "skl hook") || !strings.Contains(got, "keep me") || !strings.Contains(got, "me too") {
+		t.Errorf("only skl's hook should go:\n%s", got)
+	}
+	e.installed(filepath.Join(e.home, ".agents", "skills"), "skilllab")
+}
+
+func TestUninstallEverythingIncludesTheCodexHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("setup", "--hook", "--codex-hook", "--yes")
+	if out := e.ok("setup", "--uninstall", "--yes"); !strings.Contains(out, "hooks.json") {
+		t.Errorf("uninstall should remove the Codex hook:\n%s", out)
+	}
+	if out := e.ok("setup", "--show"); strings.Contains(out, "[ok]") {
+		t.Errorf("nothing should be left:\n%s", out)
+	}
+	e.write(filepath.Join(e.home, ".codex", "hooks.json"), "{ not json")
+	if out := e.ok("setup", "--uninstall", "--yes"); strings.Contains(out, "hooks.json") {
+		t.Errorf("uninstall should ignore a hooks.json without skl's hook:\n%s", out)
+	}
+	e.fails("hooks.json is not plain JSON", "setup", "--codex-hook", "--yes")
+}
+
+func TestSetupCodexHookFollowsCodexHome(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	second := filepath.Join(e.home, "codex-work")
+	t.Setenv("CODEX_HOME", second)
+	e.ok("setup", "--codex-hook", "--yes")
+	if !strings.Contains(e.read(filepath.Join(second, "hooks.json")), "skl hook session") {
+		t.Error("the hook should be in CODEX_HOME")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".codex")); err == nil {
+		t.Error("nothing should be written to ~/.codex when CODEX_HOME is set")
+	}
+}
+
+func TestSetupCodexHookNeedsCodex(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "claude-code")
+	e.fails("skl agents --global codex claude-code", "setup", "--codex-hook", "--yes")
+}
+
+func TestHookSessionForCodex(t *testing.T) {
+	e := newEnv(t)
+	shared := filepath.Join(e.home, ".agents", "skills")
+	if out := e.ok("hook", "session", "--agent", "codex"); !strings.Contains(out, "NOTE") || !strings.Contains(out, shared) {
+		t.Errorf("the warning should name the folder Codex reads:\n%s", out)
+	}
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.ok("setup")
+	if out := e.ok("hook", "session", "--agent", "codex"); strings.Contains(out, "NOTE") || !strings.Contains(out, "skl search") {
+		t.Errorf("with skilllab installed there is nothing to warn about:\n%s", out)
+	}
+	e.fails("unknown agent", "hook", "session", "--agent", "nope")
+}
+
+func TestSetupCursorHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.fails("skl agents --global cursor codex", "setup", "--cursor-hook", "--yes")
+	e.ok("agents", "--global", "cursor")
+	hooks := filepath.Join(e.home, ".cursor", "hooks.json")
+	original := `{"version":1,"hooks":{"sessionStart":[{"command":"keep me","timeout":5}]}}`
+	e.write(hooks, original)
+
+	if out := e.ok("setup", "--cursor-hook", "--dry-run"); !strings.Contains(out, "would be updated") || e.read(hooks) != original {
+		t.Errorf("the dry run should only show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--cursor-hook")
+	if out := e.ok("setup", "--cursor-hook", "--yes"); strings.Contains(out, "/hooks in Codex") {
+		t.Errorf("Cursor has no trust step:\n%s", out)
+	}
+	added := e.read(hooks)
+	if !strings.Contains(added, "keep me") || !strings.Contains(added, "skl hook session --agent cursor") || e.read(hooks+".skl-backup") != original {
+		t.Errorf("the user's hook should stay and the original be backed up:\n%s", added)
+	}
+	if out := e.ok("setup", "--cursor-hook"); !strings.Contains(out, "unchanged") || e.read(hooks) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	for _, other := range []string{".claude", ".codex"} {
+		if _, err := os.Stat(filepath.Join(e.home, other)); err == nil {
+			t.Errorf("a Cursor-only setup should not write %s", other)
+		}
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Cursor-only machine: %v, %v", res, err)
+	}
+
+	e.ok("setup", "--uninstall", "--yes")
+	if got := e.read(hooks); strings.Contains(got, "skl hook") || !strings.Contains(got, "keep me") {
+		t.Errorf("uninstall should remove only skl's hook:\n%s", got)
+	}
+}
+
+func TestHookSessionForCursor(t *testing.T) {
+	e := newEnv(t)
+	var res map[string]string
+	if err := json.Unmarshal([]byte(e.ok("hook", "session", "--agent", "cursor")), &res); err != nil || len(res) != 1 {
+		t.Fatalf("Cursor reads one flat object: %v, %v", res, err)
+	}
+	if context := res["additional_context"]; !strings.Contains(context, "skl search") || !strings.Contains(context, filepath.Join(e.home, ".agents", "skills")) {
+		t.Errorf("the hook should describe skl and warn about the missing skill: %s", context)
 	}
 }

@@ -2,8 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -17,41 +20,43 @@ const sessionInstructions = "skl is installed. The user keeps their agent skills
 	"Read any script a skill lists before running it. " +
 	"Do not run 'skl push', 'skl init' or any --force flag unless the user asks."
 
-type sessionHookOutput struct {
-	HookSpecificOutput struct {
-		HookEventName     string `json:"hookEventName"`
-		AdditionalContext string `json:"additionalContext"`
-	} `json:"hookSpecificOutput"`
+func sessionHookOutput(agent, context string) any {
+	if agent == target.Cursor {
+		return map[string]string{"additional_context": context}
+	}
+	return map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": context}}
 }
 
 func (a *app) hookCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:              "hook",
 		Short:            "Commands that agents run from their hooks",
-		Long:             "Commands that an agent runs from its hooks, added by skl setup --hook. You don't need to run them yourself.",
+		Long:             "Commands that an agent runs from its hooks, added by skl setup. You don't need to run them yourself.",
 		PersistentPreRun: func(*cobra.Command, []string) { a.home, _ = os.UserHomeDir() },
 	}
-	cmd.AddCommand(&cobra.Command{
+	var agent string
+	session := &cobra.Command{
 		Use:   "session",
-		Short: "Tell a Claude Code session about skl",
+		Short: "Tell an agent session about skl",
 		Args:  cobra.NoArgs,
-		Run: func(*cobra.Command, []string) {
-			if a.home == "" {
-				return
+		RunE: func(*cobra.Command, []string) error {
+			if !slices.Contains(target.Agents(), agent) {
+				return fmt.Errorf("unknown agent %q; use one of: %s", agent, strings.Join(target.Agents(), ", "))
 			}
-			var output sessionHookOutput
-			output.HookSpecificOutput.HookEventName = "SessionStart"
-			output.HookSpecificOutput.AdditionalContext = sessionContext(target.ClaudeDir(a.home))
+			if a.home == "" {
+				return nil
+			}
 			encoder := json.NewEncoder(a.out)
 			encoder.SetEscapeHTML(false)
-			encoder.Encode(output)
+			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
 		},
-	})
+	}
+	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")
+	cmd.AddCommand(session)
 	return cmd
 }
 
-func sessionContext(claudeDir string) string {
-	skillsDir := filepath.Join(claudeDir, "skills")
+func sessionContext(skillsDir string) string {
 	if fileio.Exists(filepath.Join(skillsDir, librarySkill, skill.FileName)) {
 		return sessionInstructions
 	}

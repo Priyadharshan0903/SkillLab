@@ -54,19 +54,37 @@ func claudeFilePaths(claudeDir string) (settings, note string) {
 	return filepath.Join(claudeDir, "settings.json"), filepath.Join(claudeDir, "CLAUDE.md")
 }
 
-func (a *app) planClaudeEdits(options setupOptions, uninstall bool) ([]fileEdit, error) {
+type separateHook struct {
+	agent     string
+	agentName string
+	flag      string
+	path      string
+	file      agentcfg.HookFile
+	enabled   *bool
+}
+
+func (a *app) separateHooks(options *setupOptions) []separateHook {
+	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
+	cursorPath := filepath.Join(a.home, ".cursor", "hooks.json")
+	return []separateHook{
+		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
+		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
+	}
+}
+
+func (h separateHook) installed() (bool, error) {
+	content, err := readFileIfExists(h.path)
+	return h.file.HasSessionHook(content), err
+}
+
+func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, error) {
 	settingsPath, notePath := claudeFilePaths(target.ClaudeDir(a.home))
 	var edits []fileEdit
 	if options.hook {
-		updateSettings := agentcfg.SetSessionHook
-		if uninstall {
-			updateSettings = agentcfg.RemoveSessionHook
-		}
-		edit, err := planEdit(settingsPath, updateSettings)
+		edit, err := planHookEdit(settingsPath, agentcfg.ClaudeSettings, uninstall)
 		if err != nil {
 			return nil, err
 		}
-		edit.keepBackup = !uninstall && edit.oldContent != nil
 		edits = append(edits, edit)
 	}
 	if options.claudeNote {
@@ -83,7 +101,26 @@ func (a *app) planClaudeEdits(options setupOptions, uninstall bool) ([]fileEdit,
 		}
 		edits = append(edits, edit)
 	}
+	for _, hook := range a.separateHooks(&options) {
+		if !*hook.enabled {
+			continue
+		}
+		edit, err := planHookEdit(hook.path, hook.file, uninstall)
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, edit)
+	}
 	return edits, nil
+}
+
+func planHookEdit(path string, file agentcfg.HookFile, uninstall bool) (fileEdit, error) {
+	if uninstall {
+		return planEdit(path, file.RemoveSessionHook)
+	}
+	edit, err := planEdit(path, file.SetSessionHook)
+	edit.keepBackup = edit.oldContent != nil
+	return edit, err
 }
 
 func planEdit(path string, update func(content []byte) ([]byte, error)) (fileEdit, error) {
@@ -112,7 +149,7 @@ func writeEdits(edits []fileEdit) ([]fileChange, error) {
 	for _, edit := range edits {
 		if edit.action() != actionUnchanged {
 			if backupPath := edit.path + ".skl-backup"; edit.keepBackup && !fileio.Exists(backupPath) {
-				if err := os.WriteFile(backupPath, edit.oldContent, 0o644); err != nil {
+				if err := writeBackup(edit.path, backupPath, edit.oldContent); err != nil {
 					return nil, err
 				}
 				written = append(written, fileChange{Action: actionCreated, Path: backupPath})
@@ -129,11 +166,22 @@ func writeEdits(edits []fileEdit) ([]fileChange, error) {
 	return written, nil
 }
 
+func writeBackup(originalPath, backupPath string, content []byte) error {
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(originalPath); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if err := os.WriteFile(backupPath, content, mode); err != nil {
+		return err
+	}
+	return os.Chmod(backupPath, mode)
+}
+
 func (a *app) previewChanges(changes []fileChange) {
 	previews := withActionPrefix(changes, "would be ")
 	a.print(map[string]any{"ok": true, "dry_run": true, "files": previews}, func() {
 		if len(previews) == 0 {
-			a.printf("Nothing to preview: --dry-run shows what --hook, --claude-md and --uninstall would change.\n")
+			a.printf("Nothing to preview: --dry-run shows what the hook, --claude-md and --uninstall options would change.\n")
 		}
 		for _, preview := range previews {
 			a.printf("%-14s  %s\n%s", preview.Action, a.shortPath(preview.Path), preview.Diff)

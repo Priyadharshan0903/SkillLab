@@ -13,14 +13,14 @@ import (
 
 const (
 	ClaudeCode = "claude-code"
-
-	claudeDirVariable = "CLAUDE_CONFIG_DIR"
+	Codex      = "codex"
+	Cursor     = "cursor"
 )
 
 var skillsFolders = map[string]string{
 	ClaudeCode: ".claude/skills",
-	"codex":    ".agents/skills",
-	"cursor":   ".agents/skills",
+	Codex:      ".agents/skills",
+	Cursor:     ".agents/skills",
 }
 
 type WantedSkill struct {
@@ -44,10 +44,18 @@ func Agents() []string {
 }
 
 func ClaudeDir(home string) string {
-	dir := os.Getenv(claudeDirVariable)
+	return configDir(home, "CLAUDE_CONFIG_DIR", ".claude")
+}
+
+func CodexDir(home string) string {
+	return configDir(home, "CODEX_HOME", ".codex")
+}
+
+func configDir(home, variable, defaultName string) string {
+	dir := os.Getenv(variable)
 	switch {
 	case dir == "":
-		return filepath.Join(home, ".claude")
+		return filepath.Join(home, defaultName)
 	case dir == "~" || strings.HasPrefix(dir, "~/"):
 		return filepath.Join(home, dir[1:])
 	}

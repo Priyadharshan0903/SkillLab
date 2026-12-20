@@ -30,6 +30,7 @@ func newEnv(t *testing.T) *env {
 	e.globalClaude = filepath.Join(e.home, ".claude", "skills")
 	t.Setenv("HOME", e.home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
 	oldTerm := isTerminal
 	isTerminal = func() bool { return false }
 	t.Cleanup(func() { isTerminal = oldTerm })
