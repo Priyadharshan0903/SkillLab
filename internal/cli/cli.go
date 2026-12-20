@@ -25,6 +25,8 @@ type app struct {
 	home    string
 	cwd     string
 	machine *config.Machine
+	// files are the files outside the skills folders that a command wrote.
+	files []fileChange
 }
 
 // errReported means the command failed but its output already says why.

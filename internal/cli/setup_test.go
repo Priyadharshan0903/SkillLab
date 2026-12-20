@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,4 +86,134 @@ func TestSetupNeedsASourceAndAgents(t *testing.T) {
 	}
 	e.ok("setup", "--source", second)
 	e.installed(e.globalClaude, "skilllab")
+}
+
+func TestSetupHookAndClaudeMD(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	claude := filepath.Join(e.home, ".claude")
+	script := filepath.Join(e.home, ".skilllab", "hooks", "session.sh")
+	settings := filepath.Join(claude, "settings.json")
+	notes := filepath.Join(claude, "CLAUDE.md")
+	e.write(settings, `{"model":"opus","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"keep me"}]}]}}`)
+	e.write(notes, "# My rules\n\nBe brief.\n")
+
+	out := e.ok("setup", "--hook", "--claude-md")
+	for _, want := range []string{"created", "session.sh", "updated", "settings.json", "CLAUDE.md"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("setup should report %q, got:\n%s", want, out)
+		}
+	}
+	if info, err := os.Stat(script); err != nil || info.Mode()&0o111 == 0 {
+		t.Errorf("the hook script should exist and be executable: %v", err)
+	}
+	got := e.read(settings)
+	if !strings.Contains(got, "keep me") || !strings.Contains(got, `"model": "opus"`) || !strings.Contains(got, "session.sh") {
+		t.Errorf("settings.json should keep the user's content and add the hook:\n%s", got)
+	}
+	if !strings.Contains(e.read(settings+".skl-backup"), `"model":"opus"`) {
+		t.Error("the original settings.json should be backed up byte for byte")
+	}
+	if text := e.read(notes); !strings.HasPrefix(text, "# My rules\n\nBe brief.\n") || !strings.Contains(text, "skl:begin") {
+		t.Errorf("CLAUDE.md should keep the user's text and add the block:\n%s", text)
+	}
+
+	// Running it again is the refresh: nothing changes, and a stale script is replaced.
+	if out := e.ok("setup", "--hook", "--claude-md"); strings.Contains(out, "created") || strings.Contains(out, "updated") {
+		t.Errorf("a second setup should change nothing, got:\n%s", out)
+	}
+	e.write(script, "old script")
+	if out := e.ok("setup", "--hook"); !strings.Contains(out, "updated") || e.read(script) == "old script" {
+		t.Errorf("setup should refresh an outdated script, got:\n%s", out)
+	}
+	if strings.Count(e.read(settings), "session.sh") != 1 {
+		t.Error("the hook should be listed once")
+	}
+
+	var res struct {
+		OK    bool
+		Files []struct{ Action, Path string }
+	}
+	if err := json.Unmarshal([]byte(e.ok("setup", "--hook", "--claude-md", "--json")), &res); err != nil || !res.OK || len(res.Files) != 3 {
+		t.Errorf("setup --json should list the files: %+v, %v", res, err)
+	}
+}
+
+func TestSetupLeavesUnreadableSettingsAlone(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	settings := filepath.Join(e.home, ".claude", "settings.json")
+	e.write(settings, "{ not json")
+	e.fails("settings.json is not plain JSON", "setup", "--hook")
+	if e.read(settings) != "{ not json" {
+		t.Error("an unreadable settings.json was changed")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".skilllab", "hooks", "session.sh")); err == nil {
+		t.Error("nothing should be written when settings.json can't be updated")
+	}
+}
+
+// A second Claude account keeps its skills, settings and notes in CLAUDE_CONFIG_DIR.
+func TestSetupFollowsClaudeConfigDir(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	second := filepath.Join(e.home, ".claude-accounts", "work")
+	t.Setenv("CLAUDE_CONFIG_DIR", second)
+
+	e.ok("setup", "--hook", "--claude-md")
+	e.installed(filepath.Join(second, "skills"), "skilllab")
+	if _, err := os.Stat(filepath.Join(e.home, ".claude")); err == nil {
+		t.Error("nothing should be written to ~/.claude when CLAUDE_CONFIG_DIR is set")
+	}
+	for _, name := range []string{"settings.json", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(second, name)); err != nil {
+			t.Errorf("%s should be in the second account: %v", name, err)
+		}
+	}
+}
+
+func TestSetupHookNeedsClaudeCode(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.fails("Claude Code", "setup", "--hook")
+}
+
+// The installed script tells the agent about skl, and says so when it can't see skilllab.
+func TestSessionHookScript(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("setup", "--hook")
+	script := filepath.Join(e.home, ".skilllab", "hooks", "session.sh")
+
+	bin := filepath.Join(e.home, "bin")
+	e.write(filepath.Join(bin, "skl"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(bin, "skl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(configDir string) string {
+		cmd := exec.Command("sh", script)
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + e.home, "CLAUDE_CONFIG_DIR=" + configDir}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("hook failed: %v\n%s", err, out)
+		}
+		var res struct {
+			HookSpecificOutput struct{ HookEventName, AdditionalContext string }
+		}
+		if err := json.Unmarshal(out, &res); err != nil {
+			t.Fatalf("hook output is not JSON: %v\n%s", err, out)
+		}
+		if res.HookSpecificOutput.HookEventName != "SessionStart" {
+			t.Errorf("wrong event: %+v", res)
+		}
+		return res.HookSpecificOutput.AdditionalContext
+	}
+
+	if ctx := run(filepath.Join(e.home, ".claude")); !strings.Contains(ctx, "skl search") || strings.Contains(ctx, "NOTE") {
+		t.Errorf("with skilllab installed the hook should only describe skl: %s", ctx)
+	}
+	if ctx := run(filepath.Join(e.home, "elsewhere")); !strings.Contains(ctx, "NOTE") || !strings.Contains(ctx, "skl setup") {
+		t.Errorf("without skilllab the hook should warn: %s", ctx)
+	}
 }

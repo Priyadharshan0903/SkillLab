@@ -191,10 +191,23 @@ If your library doesn't have the `skilllab` skill, `skl setup` adds it. Run `skl
 
 It covers the agents that `skl agents --global` shows as on.
 
+A skill only helps if the agent loads it. Two optional extras make sure Claude Code hears about `skl` at the start of every session:
+
+- `--hook` installs `~/.skilllab/hooks/session.sh` and adds it to the `SessionStart` hooks in Claude Code's `settings.json`. The script tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It prints nothing when `skl` isn't installed.
+- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between `<!-- skl:begin -->` and `<!-- skl:end -->` markers. Your own text outside the markers is never changed.
+
+`skl setup` is also how you refresh. Run it again after `brew upgrade skl` and it rewrites the script and the note, leaves unchanged files alone, and lists what it did. Pass the same flags each time.
+
+If `settings.json` isn't plain JSON, `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original as `settings.json.skl-backup`.
+
+Claude Code's folder is `$CLAUDE_CONFIG_DIR` when that is set, as it is for a second Claude account, and `~/.claude` otherwise. This applies to the global skills, `settings.json` and `CLAUDE.md`. To set up a second account, run `skl setup` with that variable set.
+
 | Option | Meaning |
 | --- | --- |
 | `--source <repo>` | Use this library, if you have several |
 | `--force` | Replace an installed copy even if you edited it |
+| `--hook` | Also add the Claude Code session hook |
+| `--claude-md` | Also add the note to Claude Code's `CLAUDE.md` |
 
 ### `skl list`
 

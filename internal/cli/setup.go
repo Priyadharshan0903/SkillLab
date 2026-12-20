@@ -21,14 +21,15 @@ import (
 const metaSkill = "skilllab"
 
 func (a *app) setupCmd() *cobra.Command {
-	var force bool
+	var force, hook, claudeMD bool
 	var ref string
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Teach your agents to find skills in your library",
 		Long: "Installs the skilllab skill for every project on this machine. It tells your agents\n" +
 			"to search your library with skl when they need a skill they don't have.\n" +
-			"If your library doesn't have the skill yet, setup adds it there first.",
+			"If your library doesn't have the skill yet, setup adds it there first.\n" +
+			"Run it again after \"brew upgrade skl\" to refresh what it installed.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := a.needSources(); err != nil {
@@ -40,6 +41,19 @@ func (a *app) setupCmd() *cobra.Command {
 			}
 			if len(s.agents) == 0 {
 				return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
+			}
+			if (hook || claudeMD) && !slices.Contains(s.agents, "claude-code") {
+				return errors.New("--hook and --claude-md are for Claude Code, which isn't turned on; run: skl agents --global claude-code " + strings.Join(s.agents, " "))
+			}
+			if hook {
+				if err := a.setupHook(); err != nil {
+					return err
+				}
+			}
+			if claudeMD {
+				if err := a.setupClaudeMD(); err != nil {
+					return err
+				}
 			}
 			created := false
 			if _, err := a.locate(metaSkill, s, ref); errors.Is(err, errNotFound) {
@@ -65,6 +79,8 @@ func (a *app) setupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "replace an installed copy even if it was edited")
+	cmd.Flags().BoolVar(&hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&claudeMD, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().StringVar(&ref, "source", "", "skills repo to use, if you have several")
 	return cmd
 }

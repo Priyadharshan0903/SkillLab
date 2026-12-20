@@ -27,7 +27,7 @@ skl status --all      # include other known projects
 skl update --all      # pull once and sync those projects
 ```
 
-After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
+Run `skl setup --hook --claude-md` to also tell Claude Code about it at the start of every session, and run it again after `brew upgrade skl` to refresh. After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
 
 `skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 

@@ -163,7 +163,14 @@ func (a *app) report(results ...result) error {
 			}
 		}
 	}
-	a.print(map[string]any{"ok": left == 0, "results": results}, func() {
+	out := map[string]any{"ok": left == 0, "results": results}
+	if len(a.files) > 0 {
+		out["files"] = a.files
+	}
+	a.print(out, func() {
+		for _, f := range a.files {
+			a.printf("%-9s  %s\n", f.Action, a.short(f.Path))
+		}
 		for _, r := range results {
 			a.printResult(r)
 			if r.Warning != "" {
