@@ -48,7 +48,13 @@ skl setup --show      # an [ok] line for each item that is in place
 
 It asks before changing anything. When an agent or a script runs it, there is no terminal to answer, so add `--yes` after reviewing the change with `--dry-run`.
 
-If you use a second Claude account with `CLAUDE_CONFIG_DIR`, run these again with that variable set.
+Codex has its own session hook. Add it, then start Codex and run `/hooks` to review and trust it:
+
+```sh
+skl setup --codex-hook
+```
+
+If you use a second Claude account with `CLAUDE_CONFIG_DIR`, run the Claude Code commands again with that variable set.
 
 Do the same on each machine.
 
@@ -202,27 +208,37 @@ If your library doesn't have the `skilllab` skill, `skl setup` adds it. Run `skl
 
 It covers the agents that `skl agents --global` shows as on.
 
-A skill only helps if the agent loads it. Two optional extras make sure Claude Code hears about `skl` at the start of every session:
+A skill only helps if the agent loads it. Three optional extras make sure Claude Code or Codex hears about `skl` at the start of every session:
 
 - `--hook` adds `skl hook session` to the `SessionStart` hooks in Claude Code's `settings.json`. The hook tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It does nothing when `skl` isn't installed, and a broken `skl` config never fails a session.
 - `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
+- `--codex-hook` adds the same kind of `SessionStart` hook to Codex's `hooks.json`. It works on a machine that uses only Codex. [Codex needs your trust](#trust-the-codex-hook) before it runs the hook.
 
-Before it writes either file, `skl setup` shows the change as a diff and asks. `--uninstall` also asks before it removes the `skilllab` skill. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, with stdin from a pipe or `/dev/null`, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first. Answering no to an install leaves the files alone but still installs the skill; answering no to an uninstall removes nothing.
+Before it writes any of these files, `skl setup` shows the change as a diff and asks. `--uninstall` also asks before it removes the `skilllab` skill. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, with stdin from a pipe or `/dev/null`, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first. Answering no to an install leaves the files alone but still installs the skill; answering no to an uninstall removes nothing.
 
 `skl setup` checks that it can install the skill before it writes anything, so if it stops with an error, such as several libraries and no `--source`, or an edited copy of the skill, your agent's files are unchanged. `--uninstall` checks in the same way before it removes everything.
 
-The hook runs the `skl` binary itself, so `brew upgrade skl` refreshes what it says. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
+The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
-If `settings.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original as `settings.json.skl-backup`, with the same file permissions.
+If `settings.json` or `hooks.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original beside it, with `.skl-backup` added to the name and the same file permissions.
+
+#### Trust the Codex hook
+
+Codex decides whether a hook may run, and `skl` never approves one for you. Codex skips a new or changed hook until you trust it. It may show a review prompt or a warning when it starts. If it shows nothing, run `/hooks` in Codex and check that the `skl hook session` entry under `SessionStart` is trusted.
+
+`skl setup --show` can tell you that the hook is in `hooks.json`, but not whether Codex trusts it. To check that it works, start a new Codex session and ask: "How do I find a skill in my library?" The answer should mention `skl search`.
+
+Codex's folder is `$CODEX_HOME` when that is set, and `~/.codex` otherwise.
 
 Claude Code's folder is `$CLAUDE_CONFIG_DIR` when that is set, as it is for a second Claude account, and `~/.claude` otherwise. This applies to the global skills, `settings.json` and `CLAUDE.md`. To set up a second account, run `skl setup` with that variable set. Both accounts share one list of global skills in `~/.skilllab/config.json`, so `skl setup --uninstall` in one account takes `skilllab` off that list for both, and the next `skl sync --global` in the other account removes its copy too.
 
 ```sh
 skl setup --hook --claude-md --dry-run   # preview the changes, write nothing
 skl setup --hook --claude-md             # show the diff, ask, then write
+skl setup --codex-hook                   # add the session hook for Codex
 skl setup --show                         # what is installed, and where
-skl setup --uninstall --hook             # take away only the hook
-skl setup --uninstall                    # take away the skill, the hook and the note
+skl setup --uninstall --hook             # take away only Claude Code's hook
+skl setup --uninstall                    # take away the skill, the hooks and the note
 ```
 
 | Option | Meaning |
@@ -231,14 +247,15 @@ skl setup --uninstall                    # take away the skill, the hook and the
 | `--force` | Replace an installed copy even if you edited it |
 | `--hook` | Also add the Claude Code session hook |
 | `--claude-md` | Also add the note to Claude Code's `CLAUDE.md` |
-| `--dry-run` | Show what `--hook`, `--claude-md` and `--uninstall` would change, and change nothing |
+| `--codex-hook` | Also add the Codex session hook |
+| `--dry-run` | Show what `--hook`, `--claude-md`, `--codex-hook` and `--uninstall` would change, and change nothing |
 | `--show` | Show what setup has installed for the agents that are on, and change nothing |
-| `--uninstall` | Take away what setup added. With `--hook` or `--claude-md`, only those |
+| `--uninstall` | Take away what setup added. With `--hook`, `--claude-md` or `--codex-hook`, only those |
 | `--yes`, `-y` | Make the changes without asking |
 
 ### `skl hook session`
 
-Prints what the session hook tells Claude Code, as the JSON a `SessionStart` hook returns. `skl setup --hook` adds it to your settings; you don't need to run it yourself, but it is a quick way to see what the agent will read.
+Prints what the session hook tells the agent, as the JSON a `SessionStart` hook returns. `skl setup --hook` and `--codex-hook` add it for you. It describes Claude Code unless you pass `--agent codex`. You don't need to run it yourself, but it is a quick way to see what the agent will read.
 
 ### `skl list`
 
@@ -379,7 +396,8 @@ Rebuilds `index.json` without committing. You rarely need it, because `skl push`
 | `~/.skilllab/config.json` | This machine's skills repos and global skills |
 | `~/.skilllab/sources/` | Clones of your skills repos |
 | `settings.json`, `CLAUDE.md` in Claude Code's folder | Changed only by `skl setup --hook` and `--claude-md`, after a yes. The folder is `$CLAUDE_CONFIG_DIR`, or `~/.claude`. |
-| `settings.json.skl-backup` | Your original `settings.json`, saved once before `skl` first changed it |
+| `hooks.json` in Codex's folder | Changed only by `skl setup --codex-hook`, after a yes. The folder is `$CODEX_HOME`, or `~/.codex`. |
+| `settings.json.skl-backup`, `hooks.json.skl-backup` | Your original file, saved once before `skl` first changed it |
 
 A `.skilllab.json` looks like this:
 
@@ -410,10 +428,10 @@ A `.skilllab.json` looks like this:
 | `no .skilllab.json here` | Go to the project folder, or add its first skill with `skl add <name>`. |
 | `your home folder is not a project` | Go into a project, or use `--global`. |
 | `needs a yes` | `skl setup` is about to change your agent's files. Run it in a terminal to answer, preview with `--dry-run`, or add `--yes`. |
-| `settings.json is not plain JSON`, `holds null`, `more than one JSON value` | Fix `settings.json` by hand so it holds one JSON object, then run `skl setup` again. `skl` left it untouched. |
-| `is not an object`, `is not a list` | A `hooks` entry in `settings.json` has an unexpected shape. Fix it by hand; `skl` left the file untouched. |
+| `is not plain JSON`, `holds null`, `more than one JSON value` | Fix the file named (`settings.json` or `hooks.json`) by hand so it holds one JSON object, then run `skl setup` again. `skl` left it untouched. |
+| `is not an object`, `is not a list` | A `hooks` entry in the file named has an unexpected shape. Fix it by hand; `skl` left the file untouched. |
 | `skl start marker with no end`, `skl end marker with no start` | Someone edited the `skl` note in `CLAUDE.md`. Delete the leftover marker line, then run `skl setup --claude-md` again. |
-| `--hook and --claude-md are for Claude Code` | Turn Claude Code on with the `skl agents --global` command shown. |
+| `--hook and --claude-md are for Claude Code`, `--codex-hook is for Codex` | Turn that agent on with the `skl agents --global` command shown. |
 | `if this repo and the remote have both changed` | Run `git pull --rebase` in the folder shown, fix any conflicts, then `skl push` again. |
 
 If an agent doesn't notice a new skill, start a new session. Codex shows only skill names by default, so ask for the skill by name if it doesn't pick it up.

@@ -205,8 +205,12 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") {
+		t.Errorf("show should report the missing Codex hook separately:\n%s", out)
+	}
+	e.ok("setup", "--codex-hook", "--yes")
 	out := e.ok("setup", "--show")
-	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 4 {
+	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 5 {
 		t.Errorf("show after a full setup:\n%s", out)
 	}
 	var res struct {
@@ -292,7 +296,7 @@ func TestSetupFollowsClaudeConfigDir(t *testing.T) {
 			t.Errorf("%s should be in the second account: %v", name, err)
 		}
 	}
-	if out := e.ok("setup", "--show"); strings.Contains(out, "[--]") {
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 {
 		t.Errorf("show should look in the second account:\n%s", out)
 	}
 }
@@ -418,7 +422,7 @@ func TestUninstallMakesNoBackup(t *testing.T) {
 
 func TestShowRejectsOtherFlags(t *testing.T) {
 	e := newEnv(t)
-	for _, flag := range []string{"--hook", "--claude-md", "--yes", "--dry-run", "--uninstall"} {
+	for _, flag := range []string{"--hook", "--claude-md", "--codex-hook", "--yes", "--dry-run", "--uninstall"} {
 		e.fails("none of the others can be", "setup", "--show", flag)
 	}
 }
@@ -577,4 +581,106 @@ func TestSetupShowChecksOnlyAgentsTurnedOn(t *testing.T) {
 	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex and Cursor") || !strings.Contains(text, "[ok] session hook") || !ok {
 		t.Errorf("show should list Cursor's skill and the hook that is still installed (got %v):\n%s", ok, text)
 	}
+}
+
+func TestSetupCodexHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	hooks := filepath.Join(e.home, ".codex", "hooks.json")
+	original := `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"keep me","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"me too"}]}]}}`
+	e.write(hooks, original)
+	if err := os.Chmod(hooks, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out := e.ok("setup", "--codex-hook", "--dry-run"); !strings.Contains(out, "would be updated") || !strings.Contains(out, "skl hook session --agent codex") {
+		t.Errorf("the dry run should show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--codex-hook")
+	if e.read(hooks) != original {
+		t.Error("hooks.json changed without a yes")
+	}
+
+	if out := e.ok("setup", "--codex-hook", "--yes"); !strings.Contains(out, "/hooks") {
+		t.Errorf("setup should say that Codex needs to trust the hook:\n%s", out)
+	}
+	added := e.read(hooks)
+	for _, want := range []string{"keep me", "me too", `"timeout": 5`, "skl hook session --agent codex"} {
+		if !strings.Contains(added, want) {
+			t.Errorf("hooks.json should contain %q:\n%s", want, added)
+		}
+	}
+	if info, err := os.Stat(hooks + ".skl-backup"); err != nil || info.Mode().Perm() != 0o600 || e.read(hooks+".skl-backup") != original {
+		t.Errorf("the backup should match the original: %v, %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".claude")); err == nil {
+		t.Error("a Codex-only setup should not write Claude Code's files")
+	}
+	if out := e.ok("setup", "--codex-hook"); !strings.Contains(out, "unchanged") || e.read(hooks) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Codex-only machine: %v, %v", res, err)
+	}
+
+	e.ok("setup", "--uninstall", "--codex-hook", "--yes")
+	if got := e.read(hooks); strings.Contains(got, "skl hook") || !strings.Contains(got, "keep me") || !strings.Contains(got, "me too") {
+		t.Errorf("only skl's hook should go:\n%s", got)
+	}
+	e.installed(filepath.Join(e.home, ".agents", "skills"), "skilllab")
+}
+
+func TestUninstallEverythingIncludesTheCodexHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("setup", "--hook", "--codex-hook", "--yes")
+	if out := e.ok("setup", "--uninstall", "--yes"); !strings.Contains(out, "hooks.json") {
+		t.Errorf("uninstall should remove the Codex hook:\n%s", out)
+	}
+	if out := e.ok("setup", "--show"); strings.Contains(out, "[ok]") {
+		t.Errorf("nothing should be left:\n%s", out)
+	}
+	e.write(filepath.Join(e.home, ".codex", "hooks.json"), "{ not json")
+	if out := e.ok("setup", "--uninstall", "--yes"); strings.Contains(out, "hooks.json") {
+		t.Errorf("uninstall should ignore a hooks.json without skl's hook:\n%s", out)
+	}
+	e.fails("hooks.json is not plain JSON", "setup", "--codex-hook", "--yes")
+}
+
+func TestSetupCodexHookFollowsCodexHome(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	second := filepath.Join(e.home, "codex-work")
+	t.Setenv("CODEX_HOME", second)
+	e.ok("setup", "--codex-hook", "--yes")
+	if !strings.Contains(e.read(filepath.Join(second, "hooks.json")), "skl hook session") {
+		t.Error("the hook should be in CODEX_HOME")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".codex")); err == nil {
+		t.Error("nothing should be written to ~/.codex when CODEX_HOME is set")
+	}
+}
+
+func TestSetupCodexHookNeedsCodex(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "claude-code")
+	e.fails("skl agents --global codex claude-code", "setup", "--codex-hook", "--yes")
+}
+
+func TestHookSessionForCodex(t *testing.T) {
+	e := newEnv(t)
+	shared := filepath.Join(e.home, ".agents", "skills")
+	if out := e.ok("hook", "session", "--agent", "codex"); !strings.Contains(out, "NOTE") || !strings.Contains(out, shared) {
+		t.Errorf("the warning should name the folder Codex reads:\n%s", out)
+	}
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.ok("setup")
+	if out := e.ok("hook", "session", "--agent", "codex"); strings.Contains(out, "NOTE") || !strings.Contains(out, "skl search") {
+		t.Errorf("with skilllab installed there is nothing to warn about:\n%s", out)
+	}
+	e.fails("unknown agent", "hook", "session", "--agent", "nope")
 }

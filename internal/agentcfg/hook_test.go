@@ -5,24 +5,24 @@ import (
 	"testing"
 )
 
-const (
-	sklHookJSON  = `{"type":"command","command":"` + hookCommand + `"}`
+var (
+	sklHookJSON  = `{"type":"command","command":"` + ClaudeSettings.command + `"}`
 	userHookJSON = `{"type":"command","command":"echo mine"}`
 )
 
 func TestSetSessionHookCreatesSettings(t *testing.T) {
-	settings, err := SetSessionHook(nil)
-	if err != nil || !strings.Contains(string(settings), `"SessionStart"`) || !HasHook(settings) {
+	settings, err := ClaudeSettings.SetSessionHook(nil)
+	if err != nil || !strings.Contains(string(settings), `"SessionStart"`) || !ClaudeSettings.HasSessionHook(settings) {
 		t.Fatalf("hook missing: %s, %v", settings, err)
 	}
-	if again, err := SetSessionHook(settings); err != nil || string(again) != string(settings) {
+	if again, err := ClaudeSettings.SetSessionHook(settings); err != nil || string(again) != string(settings) {
 		t.Errorf("a second run must change nothing: %s, %v", again, err)
 	}
 }
 
 func TestSetSessionHookKeepsOtherSettings(t *testing.T) {
 	original := `{"model":"opus","big":12345678901234567890,"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rtk hook claude"}]}],"SessionStart":[{"hooks":[` + userHookJSON + `]}]}}`
-	settings, err := SetSessionHook([]byte(original))
+	settings, err := ClaudeSettings.SetSessionHook([]byte(original))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestSetSessionHookKeepsOtherSettings(t *testing.T) {
 
 func TestSetSessionHookReplacesAnOlderCommand(t *testing.T) {
 	original := `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/old/place/skl hook session"}]}]}}`
-	settings, err := SetSessionHook([]byte(original))
+	settings, err := ClaudeSettings.SetSessionHook([]byte(original))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,27 +49,27 @@ func TestUnusableSettingsAreRefused(t *testing.T) {
 		`{"model": }`, "// comment\n{}", `{"hooks":[]}`, `{"hooks":{"SessionStart":{}}}`,
 		"null", "{\"model\":\"opus\"}\n// keep me", `{"model":"opus"} {"x":1}`, `{"a":1}]`,
 	} {
-		if settings, err := SetSessionHook([]byte(original)); err == nil || settings != nil {
+		if settings, err := ClaudeSettings.SetSessionHook([]byte(original)); err == nil || settings != nil {
 			t.Errorf("SetSessionHook(%q) = %q, %v; want only an error", original, settings, err)
 		}
-		if settings, err := RemoveSessionHook([]byte(original)); err == nil || settings != nil {
+		if settings, err := ClaudeSettings.RemoveSessionHook([]byte(original)); err == nil || settings != nil {
 			t.Errorf("RemoveSessionHook(%q) = %q, %v; want only an error", original, settings, err)
 		}
-		if HasHook([]byte(original)) {
-			t.Errorf("HasHook(%q) should be false", original)
+		if ClaudeSettings.HasSessionHook([]byte(original)) {
+			t.Errorf("HasSessionHook(%q) should be false", original)
 		}
 	}
-	if _, err := SetSessionHook([]byte("{\"model\":\"opus\"}\n\n  \n")); err != nil {
+	if _, err := ClaudeSettings.SetSessionHook([]byte("{\"model\":\"opus\"}\n\n  \n")); err != nil {
 		t.Errorf("trailing whitespace should be accepted: %v", err)
 	}
 }
 
 func TestRemoveSessionHookCleansUpAfterItself(t *testing.T) {
-	added, err := SetSessionHook([]byte(`{"model":"opus"}`))
+	added, err := ClaudeSettings.SetSessionHook([]byte(`{"model":"opus"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, err := RemoveSessionHook(added)
+	settings, err := ClaudeSettings.RemoveSessionHook(added)
 	if err != nil || strings.Contains(string(settings), "hooks") || !strings.Contains(string(settings), "opus") {
 		t.Errorf("got %s, %v", settings, err)
 	}
@@ -77,18 +77,38 @@ func TestRemoveSessionHookCleansUpAfterItself(t *testing.T) {
 
 func TestRemoveSessionHookKeepsTheUsersHooks(t *testing.T) {
 	original := `{"hooks":{"SessionStart":[{"hooks":[` + userHookJSON + `,` + sklHookJSON + `]},{"hooks":[` + sklHookJSON + `]}],"Stop":[{"hooks":[]}]}}`
-	settings, err := RemoveSessionHook([]byte(original))
-	if err != nil || HasHook(settings) || !strings.Contains(string(settings), "echo mine") || !strings.Contains(string(settings), `"Stop"`) {
+	settings, err := ClaudeSettings.RemoveSessionHook([]byte(original))
+	if err != nil || ClaudeSettings.HasSessionHook(settings) || !strings.Contains(string(settings), "echo mine") || !strings.Contains(string(settings), `"Stop"`) {
 		t.Errorf("got %s, %v", settings, err)
 	}
 }
 
 func TestRemoveSessionHookLeavesOtherFilesUntouched(t *testing.T) {
 	original := `{"model":   "opus"}`
-	if settings, err := RemoveSessionHook([]byte(original)); err != nil || string(settings) != original {
+	if settings, err := ClaudeSettings.RemoveSessionHook([]byte(original)); err != nil || string(settings) != original {
 		t.Errorf("got %s, %v", settings, err)
 	}
-	if HasHook(nil) {
-		t.Error("HasHook should be false without a file")
+	if ClaudeSettings.HasSessionHook(nil) {
+		t.Error("HasSessionHook should be false without a file")
+	}
+}
+
+func TestCodexHooksNameTheirOwnFileAndAgent(t *testing.T) {
+	original := `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine","timeout":5}]}]}}`
+	added, err := CodexHooks.SetSessionHook([]byte(original))
+	if err != nil || !strings.Contains(string(added), "skl hook session --agent codex") || !strings.Contains(string(added), `"timeout": 5`) {
+		t.Errorf("SetSessionHook = %s, %v", added, err)
+	}
+	if strings.Index(string(added), "echo mine") > strings.Index(string(added), hookSignature) {
+		t.Errorf("skl's hook should come after the user's hooks:\n%s", added)
+	}
+	removed, err := CodexHooks.RemoveSessionHook(added)
+	if err != nil || CodexHooks.HasSessionHook(removed) || !strings.Contains(string(removed), "echo mine") {
+		t.Errorf("RemoveSessionHook = %s, %v", removed, err)
+	}
+	for _, broken := range []string{"null", "{", "{} {}", `{"hooks":[]}`, `{"hooks":{"SessionStart":{}}}`} {
+		if _, err := CodexHooks.SetSessionHook([]byte(broken)); err == nil || !strings.Contains(err.Error(), "hooks.json") {
+			t.Errorf("SetSessionHook(%q) should fail and name hooks.json: %v", broken, err)
+		}
 	}
 }

@@ -2,8 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -28,30 +31,35 @@ func (a *app) hookCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:              "hook",
 		Short:            "Commands that agents run from their hooks",
-		Long:             "Commands that an agent runs from its hooks, added by skl setup --hook. You don't need to run them yourself.",
+		Long:             "Commands that an agent runs from its hooks, added by skl setup --hook and --codex-hook. You don't need to run them yourself.",
 		PersistentPreRun: func(*cobra.Command, []string) { a.home, _ = os.UserHomeDir() },
 	}
-	cmd.AddCommand(&cobra.Command{
+	var agent string
+	session := &cobra.Command{
 		Use:   "session",
-		Short: "Tell a Claude Code session about skl",
+		Short: "Tell an agent session about skl",
 		Args:  cobra.NoArgs,
-		Run: func(*cobra.Command, []string) {
+		RunE: func(*cobra.Command, []string) error {
+			if !slices.Contains(target.Agents(), agent) {
+				return fmt.Errorf("unknown agent %q; use one of: %s", agent, strings.Join(target.Agents(), ", "))
+			}
 			if a.home == "" {
-				return
+				return nil
 			}
 			var output sessionHookOutput
 			output.HookSpecificOutput.HookEventName = "SessionStart"
-			output.HookSpecificOutput.AdditionalContext = sessionContext(target.ClaudeDir(a.home))
+			output.HookSpecificOutput.AdditionalContext = sessionContext(target.SkillsPath(a.home, true, agent))
 			encoder := json.NewEncoder(a.out)
 			encoder.SetEscapeHTML(false)
-			encoder.Encode(output)
+			return encoder.Encode(output)
 		},
-	})
+	}
+	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")
+	cmd.AddCommand(session)
 	return cmd
 }
 
-func sessionContext(claudeDir string) string {
-	skillsDir := filepath.Join(claudeDir, "skills")
+func sessionContext(skillsDir string) string {
 	if fileio.Exists(filepath.Join(skillsDir, librarySkill, skill.FileName)) {
 		return sessionInstructions
 	}
