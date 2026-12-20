@@ -1,0 +1,4 @@
+{
+  "claude-code": { "project": ".claude/skills", "global": ".claude/skills" },
+  "codex": { "project": ".agents/skills", "global": ".agents/skills" }
+}
