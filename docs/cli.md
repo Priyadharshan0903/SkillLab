@@ -399,6 +399,30 @@ It commits only `skills/` and `index.json`. If any skill is broken, it stops bef
 
 Rebuilds `index.json` without committing. You rarely need it, because `skl push` does this for you.
 
+### `skl doctor`
+
+Checks your setup and says how to fix each problem it finds:
+
+```text
+$ skl doctor
+[ok] git is installed (/usr/bin/git)
+[ok] one skl on your PATH (/opt/homebrew/bin/skl)
+[ok] ~/.skilllab/config.json can be read
+[!!] library github.com/you/my-skills: 2 skills changed here but not published: api-docs, pdf
+     fix: skl push
+[ok] library github.com/you/my-skills: 8 skills, up to date
+[ok] installed skills: 5 copies match your library
+[ok] claude-code has the skilllab skill
+[--] Cursor session hook is not installed (optional)
+     add it: skl setup --cursor-hook
+```
+
+It checks that git is installed and only one `skl` is on your `PATH`, that `~/.skilllab/config.json` and the project's `.skilllab.json` can be read, that each library has no unpublished edits, broken skills, unpushed commits or unfinished merge, and that the installed skills match your library and weren't edited. For each agent that is turned on, it checks the `skilllab` skill and the optional hooks and note from `skl setup`.
+
+It also asks each library's remote whether it has new changes, and SkillLab's own repo whether a newer `skl` is out. These need the network. If a library can't be reached, that is a problem; the version check is skipped quietly. `--offline` skips both.
+
+`skl doctor` only reads. It never fixes anything, keeps going after a failed check, and works with no library or a broken config. `[!!]` is a problem and `[--]` an optional extra. It exits with 1 only when there is a problem. `--json` gives agents the same list, with each check's `name`, `status` (`ok`, `problem` or `optional`) and `fix`.
+
 ### Several skills repos
 
 `new`, `import`, `push` and `index` need to know which library to use. Pass `--source <repo>`, or run them from inside a skills repo.
@@ -428,6 +452,8 @@ A `.skilllab.json` looks like this:
 ```
 
 ## Fixing errors
+
+Start with `skl doctor`. It runs the checks below together and says how to fix each problem it finds. If you still need help, look for the message in the table.
 
 | Message | What to do |
 | --- | --- |

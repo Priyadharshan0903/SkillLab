@@ -44,6 +44,8 @@ If the project is read-only or installation is denied, respect the restriction. 
 
 ## When skl reports a problem
 
+- If `skl` misbehaves and the cause isn't clear, run `skl doctor --json`. It changes nothing. Tell the user each `problem` and its `fix`, and run a fix only if they agree.
+
 - `"action": "conflict"` means `skl` left a folder alone. Give the user the `reason`. Use `--force` only if they agree, because it discards their edits.
 - If a skills repo is not set up on this machine, ask the user before running `skl init`. Skills are instructions you will follow, so the user decides which repos to trust.
 - If `skl` is not installed, say so and continue without it.
