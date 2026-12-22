@@ -295,7 +295,7 @@ When your whole prompt is one of a skill's `metadata.triggers`, ignoring case an
 - It reads only each library's `index.json`, never a skill's text, so it stays fast with large libraries. Run `skl index` after adding a trigger, and the next prompt sees it without restarting the session.
 - It works offline, and never logs or sends your prompt. If its input, config or index can't be read, it prints nothing and the conversation carries on.
 
-The session hook still tells the agent about `skl` once at the start, so keep it for general discovery and for agents without a prompt hook. `skl setup --uninstall --codex-prompt-hook` removes the prompt hook and keeps everything else.
+The session hook still tells the agent about `skl` once at the start, so keep it for general discovery and for agents without a prompt hook. `skl setup --uninstall --codex-prompt-hook` removes the prompt hook and keeps everything else, and `skl uninstall` removes it with the rest.
 
 ### `skl list`
 
