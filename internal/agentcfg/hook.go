@@ -189,3 +189,8 @@ func (f HookFile) listField(object jsonObject, key string) ([]any, error) {
 	}
 	return nil, fmt.Errorf("%q in %s is not a list, so skl left it alone", key, f.name)
 }
+
+func IsEmpty(content []byte) bool {
+	compact := strings.Join(strings.Fields(string(content)), "")
+	return slices.Contains([]string{"", "{}", `{"hooks":{},"version":1}`}, compact)
+}

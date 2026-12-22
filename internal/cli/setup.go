@@ -237,7 +237,7 @@ func (a *app) librarySkillRemovals(agents []string) []fileChange {
 		path := filepath.Join(target.SkillsPath(a.home, true, agent), librarySkill)
 		if !seen[path] && fileio.Exists(path) {
 			seen[path] = true
-			removals = append(removals, fileChange{Action: "removed", Path: path})
+			removals = append(removals, fileChange{Action: actionRemoved, Path: path})
 		}
 	}
 	return removals

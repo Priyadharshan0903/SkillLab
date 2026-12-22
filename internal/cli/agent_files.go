@@ -20,6 +20,8 @@ const (
 	actionCreated   = "created"
 	actionUpdated   = "updated"
 	actionUnchanged = "unchanged"
+
+	backupSuffix = ".skl-backup"
 )
 
 var (
@@ -90,8 +92,7 @@ func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, 
 	if options.claudeNote {
 		edit, err := planEdit(notePath, func(text []byte) ([]byte, error) {
 			if uninstall {
-				updated, err := agentcfg.RemoveNote(string(text))
-				return []byte(updated), err
+				return removeNote(text)
 			}
 			updated, err := agentcfg.SetNote(string(text), string(examples.ClaudeNote))
 			return []byte(updated), err
@@ -116,6 +117,11 @@ func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, 
 		return edits, err
 	}
 	return edits, nil
+}
+
+func removeNote(text []byte) ([]byte, error) {
+	updated, err := agentcfg.RemoveNote(string(text))
+	return []byte(updated), err
 }
 
 func planHookEdit(path string, file agentcfg.HookFile, uninstall bool) (fileEdit, error) {
@@ -152,7 +158,7 @@ func writeEdits(edits []fileEdit) ([]fileChange, error) {
 	var written []fileChange
 	for _, edit := range edits {
 		if edit.action() != actionUnchanged {
-			if backupPath := edit.path + ".skl-backup"; edit.keepBackup && !fileio.Exists(backupPath) {
+			if backupPath := edit.path + backupSuffix; edit.keepBackup && !fileio.Exists(backupPath) {
 				if err := writeBackup(edit.path, backupPath, edit.oldContent); err != nil {
 					return nil, err
 				}
