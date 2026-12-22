@@ -290,7 +290,19 @@ Lists every skill in your library with its description.
 
 ### `skl search <words>...`
 
-Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`. Lower-ranked matches include common aliases such as k8s and Kubernetes, and single-character typos or swaps in words at least four characters long. Search results omit the body text. Skills matching every word are shown. If there are none, you get those matching any word.
+Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least four characters long that no skill uses.
+
+Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags or description. A weak match only uses them in its `SKILL.md` text, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
+
+```sh
+$ skl search rust
+rust-review  [strong]
+    Review Rust code for ownership, lifetimes and unsafe blocks.
+$ skl search make a flowchart
+No skill fits "make a flowchart". Try other words, or carry on without a skill.
+```
+
+`skl search --json` prints only what an agent needs to choose a skill: `name`, `description`, `triggers` when the skill has some, `agents` when the skill doesn't work with every agent, `source` and `match`. It leaves out `hash`, `path` and `tags`, which `skl list --json` still prints. An empty `skills` list means nothing fits.
 
 ### `skl catalog`
 

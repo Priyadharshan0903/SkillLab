@@ -69,7 +69,7 @@ agents: [claude-code]   # leave out to support every agent
 ---
 ```
 
-`skl list` and `skl search` read `index.json`. Search also reads local skill text and tolerates common typos. `skl push` keeps it up to date.
+`skl list` and `skl search` read `index.json`. Search also reads local skill text, tolerates common typos, and labels each result `strong` or `weak`. `skl push` keeps it up to date.
 
 ## Safety
 
