@@ -18,11 +18,6 @@ import (
 	"github.com/Priyadharshan0903/SkillLab/internal/target"
 )
 
-const (
-	pullStampFile    = "last-pull"
-	timeBetweenPulls = 10 * time.Minute
-)
-
 func (a *app) linkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "link",
@@ -204,20 +199,12 @@ func (a *app) hookRefreshCmd() *cobra.Command {
 				return nil
 			}
 			var pullErr error
-			if a.claimPull() {
+			if a.claimPull(time.Now()) {
 				pullErr = a.pullSources()
+				a.recordPull(time.Now(), pullErr)
 			}
 			_, _, err := a.syncLaunchers()
 			return errors.Join(pullErr, err)
 		},
 	}
-}
-
-// claimPull keeps sessions that start close together from all contacting the remote.
-func (a *app) claimPull() bool {
-	stamp := filepath.Join(a.home, ".skilllab", pullStampFile)
-	if info, err := os.Stat(stamp); err == nil && time.Since(info.ModTime()) < timeBetweenPulls {
-		return false
-	}
-	return os.WriteFile(stamp, nil, 0o644) == nil
 }

@@ -183,10 +183,19 @@ func (a *app) pushCmd() *cobra.Command {
 				return fmt.Errorf("your changes are committed on this machine but not pushed; run skl push again: %w", err)
 			}
 			a.refreshLaunchers()
-			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed}, func() {
+			editedCopies := []string{}
+			var hint string
+			if !pushed {
+				_, edited := a.installedCopies()
+				for _, action := range edited {
+					editedCopies = append(editedCopies, action.Path)
+				}
+				hint = a.editedCopiesHint(edited)
+			}
+			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed, "edited_copies": editedCopies}, func() {
 				switch {
 				case !pushed:
-					a.printf("Nothing to push.\n")
+					a.printf("Nothing to push.\n%s", hint)
 				case len(changedSkills) == 0:
 					a.printf("Pushed.\n")
 				default:

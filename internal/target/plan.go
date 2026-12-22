@@ -134,6 +134,12 @@ func skillNames(folder *Folder) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
+// IsEditedCopy reports whether the action stopped at a copy that was edited after
+// skl installed it.
+func (a Action) IsEditedCopy() bool {
+	return a.Kind == Conflict && a.Reason == reasonEditedOnUpdate
+}
+
 func planSkill(folder *Folder, name string, force bool) (*Action, error) {
 	wanted, isWanted := folder.Wanted[name]
 	action := &Action{
