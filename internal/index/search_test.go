@@ -1,0 +1,170 @@
+package index
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Priyadharshan0903/SkillLab/internal/skill"
+)
+
+func loadLibrary(t testing.TB, repo string) []Entry {
+	t.Helper()
+	folders, err := os.ReadDir(filepath.Join(repo, "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []Entry
+	for _, folder := range folders {
+		loaded, err := skill.Load(filepath.Join(repo, "skills", folder.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entry Entry
+		entry.Describe(loaded, agents)
+		entry.Text = loaded.Text
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func describe(results []Result) string {
+	if len(results) == 0 {
+		return "-"
+	}
+	var names []string
+	for _, r := range results {
+		name := r.Name
+		if r.Match == WeakMatch {
+			name += "?"
+		}
+		names = append(names, name)
+	}
+	return strings.Join(names, " ")
+}
+
+// TestSearchCases runs every search in testdata/search/cases.txt against the
+// sample library next to it.
+func TestSearchCases(t *testing.T) {
+	entries := loadLibrary(t, filepath.Join("testdata", "search", "library"))
+	file, err := os.Open(filepath.Join("testdata", "search", "cases.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	cases := 0
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		query, want, ok := strings.Cut(line, "=>")
+		if !ok {
+			t.Fatalf("no => in %q", line)
+		}
+		cases++
+		query, want = strings.TrimSpace(query), strings.Join(strings.Fields(want), " ")
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if cases < 30 {
+		t.Fatalf("only %d cases", cases)
+	}
+}
+
+// TestSearchIssueExamples checks the three searches from issue #13.
+func TestSearchIssueExamples(t *testing.T) {
+	entries := []Entry{
+		{Name: "rust-review", Description: "Review Rust code.", Tags: []string{"rust"}},
+		{Name: "release-notes", Description: "Write release notes.", Text: "Notes users can trust."},
+		{Name: "api-docs", Description: "API reference docs.", Text: "Build the pages."},
+	}
+	for query, want := range map[string]string{
+		"rust":             "rust-review",
+		"ui":               "-",
+		"make a flowchart": "-",
+	} {
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+}
+
+func TestSearchLabels(t *testing.T) {
+	entries := []Entry{
+		{Name: "a", Description: "Draw diagrams."},
+		{Name: "b", Description: "Something else.", Text: "It can draw a diagram too."},
+	}
+	if got := describe(Search(entries, "diagram")); got != "a" {
+		t.Errorf("strong match should hide weak ones, got %s", got)
+	}
+	if got := describe(Search(entries[1:], "diagram")); got != "b?" {
+		t.Errorf("body-only match should be weak, got %s", got)
+	}
+}
+
+func TestSearchOnlyStopWords(t *testing.T) {
+	entries := []Entry{{Name: "how-to", Description: "How to write a how-to guide."}}
+	if got := describe(Search(entries, "how to")); got != "how-to" {
+		t.Errorf("a search of only common words should still match, got %s", got)
+	}
+}
+
+func TestStem(t *testing.T) {
+	for _, group := range [][]string{
+		{"diagram", "diagrams"},
+		{"release", "releases", "released", "releasing"},
+		{"debug", "debugging", "debugged"},
+		{"query", "queries"},
+		{"match", "matches", "matching"},
+		{"install", "installing"},
+	} {
+		for _, word := range group[1:] {
+			if stem(word) != stem(group[0]) {
+				t.Errorf("stem(%q) = %q, want %q like %q", word, stem(word), stem(group[0]), group[0])
+			}
+		}
+	}
+	if stem("rust") == stem("trust") || stem("note") == stem("not") {
+		t.Error("different words share a stem")
+	}
+}
+
+func generatedEntries(count int) []Entry {
+	words := strings.Fields("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu")
+	entries := make([]Entry, count)
+	for i := range entries {
+		var body []string
+		for j := range 300 {
+			body = append(body, words[(i*7+j*13)%len(words)])
+		}
+		entries[i] = Entry{
+			Name:        words[i%len(words)] + "-" + words[(i/len(words))%len(words)],
+			Description: strings.Join(body[:8], " "),
+			Tags:        []string{words[(i*3)%len(words)]},
+			Text:        strings.Join(body, " "),
+		}
+	}
+	return entries
+}
+
+func BenchmarkSearch(b *testing.B) {
+	for _, count := range []int{100, 1000} {
+		entries := generatedEntries(count)
+		for _, query := range []string{"kilo", "make a flowchart", "kilp"} {
+			b.Run(strings.ReplaceAll(query, " ", "_")+"/"+strconv.Itoa(count), func(b *testing.B) {
+				for b.Loop() {
+					Search(entries, query)
+				}
+			})
+		}
+	}
+}

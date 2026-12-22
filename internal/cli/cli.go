@@ -64,12 +64,20 @@ func (a *app) rootCmd() *cobra.Command {
 	root.AddCommand(
 		a.initCmd(), a.setupCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.statusCmd(), a.agentsCmd(),
-		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(),
+		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(), a.uninstallCmd(),
 	)
 	return root
 }
 
 func (a *app) loadEnvironment() (err error) {
+	if err := a.findFolders(); err != nil {
+		return err
+	}
+	a.machine, err = config.LoadMachine(a.home, target.Agents())
+	return err
+}
+
+func (a *app) findFolders() (err error) {
 	if a.home, err = os.UserHomeDir(); err != nil {
 		return err
 	}
@@ -77,10 +85,7 @@ func (a *app) loadEnvironment() (err error) {
 	if err != nil {
 		return err
 	}
-	if a.cwd, err = filepath.EvalSymlinks(cwd); err != nil {
-		return err
-	}
-	a.machine, err = config.LoadMachine(a.home, target.Agents())
+	a.cwd, err = filepath.EvalSymlinks(cwd)
 	return err
 }
 
