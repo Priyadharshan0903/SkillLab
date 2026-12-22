@@ -112,6 +112,37 @@ func (g Git) HasUncommittedChanges(dir, skillName string) (bool, error) {
 	return changes != "", err
 }
 
+func (g Git) UnpublishedChanges(dir string) ([]string, error) {
+	status, err := g.run(dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--",
+		".", ":(exclude)index.json", ":(exclude,glob)**/.DS_Store", ":(exclude,glob)**/__pycache__/**")
+	if err != nil {
+		return nil, err
+	}
+	var changes []string
+	for line := range strings.Lines(status) {
+		_, path, _ := strings.Cut(strings.TrimSpace(line), " ")
+		changes = append(changes, strings.TrimSpace(path))
+	}
+	commits, err := g.run(dir, "log", "--exclude=refs/stash", "--all", "--not", "--remotes", "--format=commit %h %s")
+	if err != nil && !g.hasNoCommits(dir) {
+		return nil, err
+	}
+	worktrees, err := g.run(dir, "worktree", "list")
+	if err != nil {
+		return nil, err
+	}
+	for _, worktree := range strings.Split(strings.TrimSpace(worktrees), "\n")[1:] {
+		changes = append(changes, "worktree "+worktree)
+	}
+	stashes, err := g.run(dir, "stash", "list")
+	for line := range strings.Lines(commits + "\n" + stashes) {
+		if line = strings.TrimSpace(line); line != "" {
+			changes = append(changes, line)
+		}
+	}
+	return changes, err
+}
+
 func (g Git) runOnPublishedPaths(dir string, args ...string) (string, error) {
 	return g.run(dir, append(args, publishedPaths...)...)
 }

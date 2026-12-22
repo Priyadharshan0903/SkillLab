@@ -42,6 +42,8 @@ skl new my-skill      # then fill in the SKILL.md it creates
 skl push
 ```
 
+To remove `skl` and everything it added to a machine, run `skl uninstall`, then `brew uninstall skl`.
+
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.
 
 ## Help an agent discover a skill
