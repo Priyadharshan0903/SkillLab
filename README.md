@@ -42,6 +42,8 @@ skl new my-skill      # then fill in the SKILL.md it creates
 skl push
 ```
 
+To use your skills in the Claude desktop app, run `skl marketplace init` in your skills repo. It writes the plugin and marketplace files and an icon, then tells you how to add the repo in the app.
+
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.
 
 ## Help an agent discover a skill
