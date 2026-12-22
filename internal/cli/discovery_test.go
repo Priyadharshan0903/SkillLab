@@ -82,3 +82,42 @@ func TestStatusShowsEditedWhenRemoteDropsAgent(t *testing.T) {
 		t.Fatalf("edited copy not reported: %s", out)
 	}
 }
+
+func TestSearchOutputForAgents(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	out := e.ok("search", "go", "--json")
+	var report struct{ Skills []map[string]any }
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Skills) != 1 || report.Skills[0]["name"] != "go-review" || report.Skills[0]["match"] != "strong" {
+		t.Fatalf("unexpected results: %s", out)
+	}
+	for _, unneeded := range []string{"hash", "path", "tags", "agents"} {
+		if _, found := report.Skills[0][unneeded]; found {
+			t.Errorf("search --json includes %q: %s", unneeded, out)
+		}
+	}
+	if out := e.ok("search", "go"); !strings.Contains(out, "go-review  [strong]") {
+		t.Errorf("text output has no label: %q", out)
+	}
+	if out := e.ok("search", "make", "a", "flowchart"); !strings.Contains(out, "No skill fits") {
+		t.Errorf("expected a no-fit message, got %q", out)
+	}
+	if out := e.ok("search", "make", "a", "flowchart", "--json"); !strings.Contains(out, `"skills": []`) {
+		t.Errorf("expected an empty list, got %q", out)
+	}
+}
+
+func TestSearchWeakMatchesAreLabeled(t *testing.T) {
+	e := newEnv(t)
+	path := filepath.Join(e.repo, "skills", "go-review", "SKILL.md")
+	e.write(path, e.read(path)+"Draw a flowchart of the goroutines.\n")
+	e.commit(e.repo)
+	e.ok("init", "--repo", e.repo)
+	out := e.ok("search", "flowchart")
+	if !strings.Contains(out, "only mention your words") || !strings.Contains(out, "go-review  [weak]") {
+		t.Errorf("weak match not explained: %q", out)
+	}
+}

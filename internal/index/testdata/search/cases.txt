@@ -1,0 +1,64 @@
+# One search per line: the words, then "=>", then the skills it should return
+# in order. "-" means no skill fits. A name followed by "?" is a weak match,
+# found only in the SKILL.md text.
+
+rust => rust-review
+review rust code => rust-review
+rust reviews => rust-review
+golang => go-code-review
+go races => go-code-review
+k8s => k8s-debug
+kubernetes pods => k8s-debug
+why is my pod crashing => k8s-debug
+crash loop => k8s-debug
+postgres slow query => sql-tuning
+database index => sql-tuning
+slow queries => sql-tuning
+terraform => terraform-plan
+tf plan => terraform-plan
+changelog => release-notes
+release notes => release-notes
+write release notes => release-notes
+commit message => commit-message
+git commit => commit-message
+postmortem => incident-postmortem
+production incident => incident-postmortem
+merge pdf files => pdf-tools
+openapi => api-docs
+api documentation => api-docs
+hello skl => my-first-skill
+HELLO  SKL => my-first-skill
+kubernets => k8s-debug
+terrafrom => terraform-plan
+goroutines => go-code-review?
+clippy => rust-review?
+trust => release-notes?
+
+ui => -
+make a flowchart => -
+draw a diagram => -
+deploy to aws => -
+translate to french => -
+send an email => -
+
+# Written after the searches above, to check the ranking on searches it wasn't
+# tuned for.
+ownership lifetimes => rust-review
+unsafe code => rust-review
+vet and race detector => go-code-review
+crash looping pod => k8s-debug
+kubectl => k8s-debug?
+explain analyze => sql-tuning?
+missing index on table => sql-tuning
+iam policy change => terraform-plan?
+staged diff => commit-message
+root cause analysis => incident-postmortem?
+split a pdf => pdf-tools
+endpoint examples => api-docs?
+pirate => my-first-skill
+breaking changes => release-notes?
+summarize a meeting => -
+css layout => -
+# Loose matches. Nothing fits, and the label tells the agent so.
+resize images => k8s-debug?
+write unit tests for python => go-code-review?
