@@ -72,6 +72,10 @@ func inspect(dir string) (state copyState, hash string, err error) {
 	var installed marker
 	markerErr := fileio.ReadJSON(filepath.Join(dir, skill.MarkerFile), &installed)
 	if errors.Is(markerErr, fs.ErrNotExist) {
+		if isLauncher(dir) {
+			// The full skill may take the place of its launcher.
+			return absent, "", nil
+		}
 		return unmanaged, "", nil
 	}
 	hash, hashErr := skill.Hash(dir)

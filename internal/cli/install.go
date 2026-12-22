@@ -118,6 +118,9 @@ func (a *app) syncCmd() *cobra.Command {
 			if err := target.Apply(actions); err != nil {
 				return err
 			}
+			if s.global {
+				a.refreshLaunchers()
+			}
 			return a.report(newResult(s, actions))
 		},
 	}
@@ -156,6 +159,7 @@ func (a *app) updateCmd() *cobra.Command {
 			if err := target.Apply(allActions); err != nil {
 				return err
 			}
+			a.refreshLaunchers()
 			return a.report(results...)
 		},
 	}
@@ -212,5 +216,11 @@ func (a *app) installAndSave(s *scope, onlyNames []string, force bool) (result, 
 	if err := target.Apply(actions); err != nil {
 		return result{}, err
 	}
-	return newResult(s, actions), a.saveScope(s)
+	if err := a.saveScope(s); err != nil {
+		return newResult(s, actions), err
+	}
+	if s.global {
+		a.refreshLaunchers()
+	}
+	return newResult(s, actions), nil
 }

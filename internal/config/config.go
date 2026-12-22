@@ -19,6 +19,8 @@ type Machine struct {
 	Sources []Source `json:"sources"`
 	Agents  []string `json:"agents"`
 	Skills  []string `json:"skills"`
+	// Launchers is left out when off, so an older skl can still read the file.
+	Launchers bool `json:"launchers,omitempty"`
 }
 
 type Project struct {
@@ -39,9 +41,10 @@ func LoadMachine(home string, defaultAgents []string) (*Machine, error) {
 
 func (m *Machine) Save(home string) error {
 	return fileio.WriteJSON(machinePath(home), Machine{
-		Sources: emptyIfNil(m.Sources),
-		Agents:  emptyIfNil(m.Agents),
-		Skills:  emptyIfNil(m.Skills),
+		Sources:   emptyIfNil(m.Sources),
+		Agents:    emptyIfNil(m.Agents),
+		Skills:    emptyIfNil(m.Skills),
+		Launchers: m.Launchers,
 	})
 }
 

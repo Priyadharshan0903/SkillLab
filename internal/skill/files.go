@@ -68,7 +68,7 @@ func isIgnoredFolder(name string) bool {
 
 func isIgnoredFile(relativePath string) bool {
 	name := filepath.Base(relativePath)
-	return relativePath == MarkerFile || relativePath == ".gitignore" || name == ".DS_Store" || name == ".git"
+	return relativePath == MarkerFile || relativePath == LauncherFile || relativePath == ".gitignore" || name == ".DS_Store" || name == ".git"
 }
 
 func Hash(dir string) (string, error) {

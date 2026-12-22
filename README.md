@@ -68,6 +68,8 @@ skl new my-skill      # then fill in the SKILL.md it creates
 skl push
 ```
 
+To have your agents suggest every library skill when you type its name, run [`skl link`](docs/cli.md#skl-link).
+
 To remove `skl` and everything it added to a machine, run `skl uninstall`, then `brew uninstall skl`.
 
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.

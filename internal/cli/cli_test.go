@@ -34,6 +34,9 @@ func newEnv(t *testing.T) *env {
 	oldTerm := isTerminal
 	isTerminal = func() bool { return false }
 	t.Cleanup(func() { isTerminal = oldTerm })
+	oldRefresh := startBackgroundRefresh
+	startBackgroundRefresh = func() error { return nil }
+	t.Cleanup(func() { startBackgroundRefresh = oldRefresh })
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, who := range []string{"AUTHOR", "COMMITTER"} {

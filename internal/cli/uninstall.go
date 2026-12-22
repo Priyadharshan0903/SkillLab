@@ -204,6 +204,11 @@ func (a *app) planSkillRemovals(plan *uninstallPlan) error {
 	if err != nil {
 		return err
 	}
+	launchers, err := target.PlanLauncherRemovals(folders)
+	if err != nil {
+		return err
+	}
+	plan.installedSkills = append(plan.installedSkills, launchers...)
 	safeRemovals, err := target.Plan(folders, nil, false)
 	for _, edited := range conflictsIn(safeRemovals) {
 		plan.unpublished = append(plan.unpublished, a.shortPath(edited.Path)+" (edited after it was installed; to publish it, run skl import --force, skl push and then skl sync)")
@@ -269,7 +274,7 @@ func (a *app) unpublishedLibraryChanges(dataFolder string) ([]string, error) {
 
 func isDataFile(dataFolder, path string) bool {
 	name := filepath.Base(path)
-	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json")
+	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json" || name == pullStampFile)
 	return isConfig || name == ".DS_Store" || strings.HasPrefix(name, ".skilllab-tmp-")
 }
 

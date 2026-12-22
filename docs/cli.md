@@ -149,6 +149,14 @@ skl add --global my-skill
 
 Global skills are set per machine, so run this on each one.
 
+### Get every skill suggested by name
+
+```sh
+skl link
+```
+
+Start a new agent session and type `/` in Claude Code, or `$` in Codex. See [`skl link`](#skl-link).
+
 ### Delete a skill from the library
 
 There is no command for this yet. Remove it from the projects that use it, delete its folder from `skills/` in the clone, then run `skl push`. `skl init --repo <url>` prints where the clone is, and is safe to run again.
@@ -384,6 +392,29 @@ Pulls every skills repo, then syncs your global skills and the current project. 
 
 Pass `--all` to include projects recorded in `~/.skilllab/projects.json`. SkillLab remembers a project after you change its configuration or successfully sync it. Run `skl sync` once in older projects to register them. Deleted projects and missing project files are skipped. No disk scan is performed. The command checks all project plans and installation destinations before applying changes. It rejects shared folders across scopes and external project links with `--all`. A later disk failure can still interrupt copying. Review `skl status --all` first, especially before using `--force`.
 
+### `skl link`
+
+Makes your agents suggest every library skill by name, without installing the skills. An agent builds its menu from files on disk, so `skl` adds a small launcher for each skill to your global skills folders. A launcher holds only the name, a short description and the place to read the real skill, which is the clone in `~/.skilllab`. So there is one version of each skill to follow.
+
+| Agent | What you type |
+| --- | --- |
+| Claude Code | `/skill-name` |
+| Codex | `$skill-name`, or pick it from `/skills` |
+| Cursor | `/skill-name` |
+
+- **It waits for you.** A launcher runs only when you name it, and Claude Code and Codex keep its description out of the agent's context. Agents still find skills by themselves with `skl search`. For a skill that should always be on, use `skl add --global`.
+- **Installed skills win.** A global skill takes the place of its launcher, and the launcher returns when you remove the skill. If a project has its own copy, the launcher sends the agent to that copy.
+- **It stays current.** `skl update`, `skl push` and changes to your global skills refresh the launchers. So does the session hook, which pulls your library in the background, at most every 10 minutes. A skill you pushed from another machine appears one session later.
+- **Permissions.** In Claude Code a launcher allows reading that one skill's folder. Running a script still asks you.
+
+`skl` never changes a skill it didn't make, or a launcher you edited. Launchers use the same [agents](#agents) as your global skills. For a second Claude account, start a session with the hook set up there, or run `skl link` with `CLAUDE_CONFIG_DIR` set.
+
+Upgrade `skl` everywhere it is installed on this machine first: a version without `skl link` can't read `config.json` while launchers are on.
+
+### `skl unlink`
+
+Removes the launchers and stops refreshing them. In a second Claude account, run it again with `CLAUDE_CONFIG_DIR` set.
+
 ### `skl agents [name]...`
 
 Shows which agents get this project's skills. With names, uses exactly those agents, then installs or removes copies to match. See [Agents](#agents).
@@ -426,7 +457,7 @@ Rebuilds `index.json` without committing. You rarely need it, because `skl push`
 Removes everything `skl` added to this machine:
 
 - the session hooks for Claude Code, Codex and Cursor, and the note in `CLAUDE.md`
-- every skill `skl` installed, globally and in every project it knows about
+- every skill `skl` installed, globally and in every project it knows about, and the launchers from `skl link`
 - the `.skl-backup` files
 - `~/.skilllab`, with the clones of your skills repos
 
@@ -459,6 +490,7 @@ It can't delete its own program, so it ends by showing how to do that.
 | `.skilllab.json` | The skills, agents and skills repos a project uses. Commit it. |
 | `.claude/skills/`, `.agents/skills/` | Installed copies. Git ignores the ones `skl` installed. |
 | `.skilllab-managed` | Marks a copy `skl` installed. `skl` never changes a skill without it. |
+| `.skilllab-launcher` | Marks a launcher that `skl link` made |
 | `~/.skilllab/config.json` | This machine's skills repos and global skills |
 | `~/.skilllab/sources/` | Clones of your skills repos |
 | `settings.json`, `CLAUDE.md` in Claude Code's folder | Changed only by `skl setup --hook` and `--claude-md`, after a yes. The folder is `$CLAUDE_CONFIG_DIR`, or `~/.claude`. |
