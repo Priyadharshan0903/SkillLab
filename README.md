@@ -42,6 +42,8 @@ skl new my-skill      # then fill in the SKILL.md it creates
 skl push              # or skl push my-skill to publish only that one
 ```
 
+To remove `skl` and everything it added to a machine, run `skl uninstall`, then `brew uninstall skl`.
+
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.
 
 ## Help an agent discover a skill
@@ -67,7 +69,7 @@ agents: [claude-code]   # leave out to support every agent
 ---
 ```
 
-`skl list` and `skl search` read `index.json`. Search also reads local skill text and tolerates common typos. `skl push` keeps it up to date.
+`skl list` and `skl search` read `index.json`. Search also reads local skill text, tolerates common typos, and labels each result `strong` or `weak`. `skl push` keeps it up to date.
 
 ## Safety
 

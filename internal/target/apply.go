@@ -43,7 +43,11 @@ func applyAction(action Action) error {
 	case Installed, Updated:
 		return install(action)
 	case Removed:
-		return os.RemoveAll(action.Path)
+		err := os.RemoveAll(action.Path)
+		if err != nil && fileio.Exists(action.Path) {
+			_ = writeMarker(action.Path, action.Source)
+		}
+		return err
 	case Unchanged:
 		return writeMarker(action.Path, action.Source)
 	}
