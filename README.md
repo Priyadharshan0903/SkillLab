@@ -6,8 +6,40 @@ Keep all your agent skills in one git repo, and install only the ones each proje
 
 ## Install
 
+You need [Homebrew](https://brew.sh) and a git repo for your skills that you can push to. It can have any name and can be empty. Make it private if your skills are personal. You don't need to clone this repo.
+
 ```sh
 brew install priyadharshan0903/tap/skl
+skl init --repo github.com/you/my-skills        # once per machine
+skl setup --hook --claude-md --codex-hook       # shows the changes and asks first
+skl push                                        # publishes the skilllab skill to your repo
+```
+
+`skl setup` adds the `skilllab` skill, which teaches your agents to search your library. Keep only the options for the agents you use:
+
+| Agent | Option |
+| --- | --- |
+| Claude Code | `--hook --claude-md`. For a second account, run `skl setup` with `CLAUDE_CONFIG_DIR` set |
+| Codex | `--codex-hook`, then run `/hooks` in Codex to review and trust it |
+| Cursor | `--cursor-hook`, which [doesn't reach every Cursor window yet](docs/cli.md#where-the-cursor-hook-works) |
+
+Start a new agent session afterwards. `skl setup --show` checks what is in place. On another machine, run the same steps with the same repo; there is nothing to push.
+
+### Or let your agent set it up
+
+Paste this into Claude Code or Codex:
+
+```text
+Set up skl on this machine. Ask me for the URL of my skills repo. It can be a new, empty repo.
+
+1. Run: brew install priyadharshan0903/tap/skl (if it is already installed: brew upgrade skl)
+2. Run: skl init --repo <my repo URL>
+3. Preview: skl setup --hook --claude-md --codex-hook --dry-run
+4. Show me what would change and wait for my OK. Then run it again with --yes instead of --dry-run.
+5. If setup says it added skilllab to my library, ask me, then run: skl push
+6. Run skl setup --show and skl list, and tell me the result.
+
+Do not use --force without asking me. If a command fails, show me the error.
 ```
 
 To get a newer version later, run `brew upgrade skl`.
@@ -17,8 +49,6 @@ To build it yourself instead, you need Go. From a clone of this repo, run `go in
 ## Use
 
 ```sh
-skl init --repo github.com/you/my-skills   # once per machine
-skl setup                                  # once per machine: teach your agents to use skl
 cd your-project
 skl search review
 skl add go-code-review
@@ -28,10 +58,6 @@ skl update --all      # pull once and sync those projects
 ```
 
 After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
-
-To make sure Claude Code hears about `skl` at the start of every session, run `skl setup --hook --claude-md`. It adds a session hook and a short note to `CLAUDE.md`, and shows the change and asks before editing anything. `--dry-run` previews, `--show` checks, `--uninstall` undoes it. For a second Claude account, run it with `CLAUDE_CONFIG_DIR` set.
-
-For Codex, run `skl setup --codex-hook`, then run `/hooks` in Codex to review and trust the hook. For Cursor, run `skl setup --cursor-hook`; it [doesn't reach every Cursor window yet](docs/cli.md#where-the-cursor-hook-works).
 
 `skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex and Cursor. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 
