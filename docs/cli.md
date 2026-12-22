@@ -360,6 +360,8 @@ Use `-g` for global skills alone or `--all` to include all known projects. Each 
 
 Pulls every skills repo, then syncs your global skills and the current project. `--force` works as it does for `skl sync`.
 
+`skl update` never loses work in your library. If you ran `skl index` here, it puts back the published `index.json` before pulling and rebuilds it afterwards, so your own skill edits stay listed. If a skill changed both here and in the remote, or the pull fails, it stops and leaves your library as it was.
+
 Pass `--all` to include projects recorded in `~/.skilllab/projects.json`. SkillLab remembers a project after you change its configuration or successfully sync it. Run `skl sync` once in older projects to register them. Deleted projects and missing project files are skipped. No disk scan is performed. The command checks all project plans and installation destinations before applying changes. It rejects shared folders across scopes and external project links with `--all`. A later disk failure can still interrupt copying. Review `skl status --all` first, especially before using `--force`.
 
 ### `skl agents [name]...`
@@ -451,5 +453,7 @@ A `.skilllab.json` looks like this:
 | `skl start marker with no end`, `skl end marker with no start` | Someone edited the `skl` note in `CLAUDE.md`. Delete the leftover marker line, then run `skl setup --claude-md` again. |
 | `--hook and --claude-md are for Claude Code`, `--codex-hook is for Codex`, `--cursor-hook is for Cursor` | Turn that agent on with the `skl agents --global` command shown. |
 | `if this repo and the remote have both changed` | Run `git pull --rebase` in the folder shown, fix any conflicts, then `skl push` again. |
+| `changed on this machine and in the skills repo` | `skl update` stopped before changing anything. Follow the steps it shows to keep both edits, or to drop yours. |
+| `couldn't download changes from the skills repo` | Check your network and access to the repo, then run `skl update` again. Nothing was changed. |
 
 If an agent doesn't notice a new skill, start a new session. Codex shows only skill names by default, so ask for the skill by name if it doesn't pick it up.

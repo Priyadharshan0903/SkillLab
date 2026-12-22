@@ -3,12 +3,16 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Priyadharshan0903/SkillLab/internal/config"
+	"github.com/Priyadharshan0903/SkillLab/internal/index"
 	"github.com/Priyadharshan0903/SkillLab/internal/source"
 	"github.com/Priyadharshan0903/SkillLab/internal/target"
 )
@@ -167,11 +171,80 @@ func (a *app) updateCmd() *cobra.Command {
 func (a *app) pullSources() error {
 	var failures []error
 	for _, src := range a.machine.Sources {
-		if err := a.git().Pull(a.sourceDir(src)); err != nil {
+		if err := a.pullLibrary(a.sourceDir(src)); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", src.ID, err))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// pullLibrary brings a skills repo up to date without losing work done on this
+// machine. index.json is generated, so a copy rebuilt here is put back before
+// the pull and rebuilt after it. A skill edited both here and in the remote
+// stops the pull, and a failed pull leaves the repo as it was.
+func (a *app) pullLibrary(repo string) error {
+	g := a.git()
+	if !g.HasUpstream(repo) {
+		return g.Pull(repo)
+	}
+	if err := g.Fetch(repo); err != nil {
+		return fmt.Errorf("couldn't download changes from the skills repo, so your library was left as it was: %w", err)
+	}
+	if behind, err := g.BehindUpstream(repo); err != nil || !behind {
+		return err
+	}
+	changedUpstream, err := g.SkillsChangedUpstream(repo)
+	if err != nil {
+		return err
+	}
+	changedHere, indexEdited, err := g.LocalChanges(repo)
+	if err != nil {
+		return err
+	}
+	var changedInBoth []string
+	for _, name := range changedHere {
+		if slices.Contains(changedUpstream, name) {
+			changedInBoth = append(changedInBoth, name)
+		}
+	}
+	if len(changedInBoth) > 0 {
+		return fmt.Errorf("%s changed on this machine and in the skills repo, so your library was left as it was.\n"+
+			"To keep both, run this in %s and fix any conflict: git stash && git pull && git stash pop\n"+
+			"To drop your edit instead, run there: git checkout -- skills/<name>",
+			withoutControlCharacters(strings.Join(changedInBoth, ", ")), a.shortPath(repo))
+	}
+	indexPath := filepath.Join(repo, index.FileName)
+	var savedIndex []byte
+	if indexEdited {
+		if savedIndex, err = os.ReadFile(indexPath); err != nil {
+			return err
+		}
+		if err := g.RestoreIndex(repo); err != nil {
+			return err
+		}
+	}
+	if err := g.FastForward(repo); err != nil {
+		if indexEdited {
+			if restoreErr := os.WriteFile(indexPath, savedIndex, 0o644); restoreErr != nil {
+				err = errors.Join(err, restoreErr)
+			}
+		}
+		return fmt.Errorf("if your library and the skills repo both have new commits, combine them with git pull in %s: %w", a.shortPath(repo), err)
+	}
+	if !indexEdited {
+		return nil
+	}
+	if _, err := os.Stat(indexPath); errors.Is(err, fs.ErrNotExist) {
+		// index.json was never committed, so the copy built here is still the
+		// only one.
+		return os.WriteFile(indexPath, savedIndex, 0o644)
+	}
+	if len(changedHere) > 0 {
+		// Best effort: a skill that is still being written may not build yet,
+		// and skl push rebuilds the index before it publishes anything.
+		_ = rebuildIndex(repo)
+	}
+	return nil
 }
 
 func (a *app) plan(s *scope, onlyNames []string, force bool) ([]target.Action, error) {

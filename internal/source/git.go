@@ -43,6 +43,67 @@ func (g Git) Pull(dir string) error {
 	return err
 }
 
+// HasUpstream reports whether the current branch tracks a remote branch.
+func (g Git) HasUpstream(dir string) bool {
+	_, err := g.run(dir, "rev-parse", "--verify", "--quiet", "@{upstream}")
+	return err == nil
+}
+
+// Fetch downloads the remote's changes without touching the working tree.
+func (g Git) Fetch(dir string) error {
+	_, err := g.run(dir, "fetch", "--quiet")
+	if err != nil && g.remoteIsEmpty(dir) {
+		return nil
+	}
+	return err
+}
+
+// BehindUpstream reports whether the fetched upstream has commits that the
+// current branch doesn't.
+func (g Git) BehindUpstream(dir string) (bool, error) {
+	count, err := g.run(dir, "rev-list", "--count", "HEAD..@{upstream}")
+	return count != "0", err
+}
+
+// FastForward moves the current branch to its upstream, as git pull --ff-only
+// would after a fetch.
+func (g Git) FastForward(dir string) error {
+	_, err := g.run(dir, "merge", "--quiet", "--ff-only", "@{upstream}")
+	return err
+}
+
+// SkillsChangedUpstream lists the skills that the fetched upstream changed.
+func (g Git) SkillsChangedUpstream(dir string) ([]string, error) {
+	paths, err := g.run(dir, "diff", "--name-only", "--no-renames", "-z", "HEAD", "@{upstream}", "--", "skills")
+	return skillNames(paths), err
+}
+
+// LocalChanges lists the skills with uncommitted or untracked changes, and
+// says whether index.json differs from the last commit, in one git status.
+func (g Git) LocalChanges(dir string) (skills []string, indexChanged bool, err error) {
+	entries, err := g.runUntrimmed(dir, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal", "--", "skills", "index.json")
+	if err != nil {
+		return nil, false, err
+	}
+	var paths []string
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		if len(entry) > 3 {
+			paths = append(paths, entry[3:])
+		}
+	}
+	return skillNames(strings.Join(paths, "\x00")), slices.Contains(paths, "index.json"), nil
+}
+
+func skillNames(nulSeparatedPaths string) []string {
+	var names []string
+	for path := range strings.SplitSeq(nulSeparatedPaths, "\x00") {
+		if parts := strings.Split(path, "/"); len(parts) > 2 && parts[0] == "skills" && !slices.Contains(names, parts[1]) {
+			names = append(names, parts[1])
+		}
+	}
+	return names
+}
+
 func (g Git) remoteIsEmpty(dir string) bool {
 	branches, err := g.run(dir, "ls-remote", "--quiet", "--heads", "origin")
 	return err == nil && branches == ""
@@ -117,6 +178,13 @@ func (g Git) runOnPublishedPaths(dir string, args ...string) (string, error) {
 }
 
 func (g Git) run(dir string, args ...string) (string, error) {
+	out, err := g.runUntrimmed(dir, args...)
+	return strings.TrimSpace(out), err
+}
+
+// runUntrimmed keeps the output's leading spaces, which git status uses for
+// an unchanged staging area.
+func (g Git) runUntrimmed(dir string, args ...string) (string, error) {
 	command := exec.Command("git", args...)
 	command.Dir = dir
 	command.Stdin = os.Stdin
@@ -137,5 +205,5 @@ func (g Git) run(dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("git %s failed: %w\n%s", args[0], err, strings.TrimSpace(stdout.String()+stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.String(), nil
 }
