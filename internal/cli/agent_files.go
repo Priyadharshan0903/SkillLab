@@ -111,6 +111,10 @@ func (a *app) planAgentEdits(options setupOptions, uninstall bool) ([]fileEdit, 
 		}
 		edits = append(edits, edit)
 	}
+	if options.codexPrompt {
+		edits, err := addCodexPromptEdit(edits, filepath.Join(target.CodexDir(a.home), "hooks.json"), uninstall)
+		return edits, err
+	}
 	return edits, nil
 }
 
@@ -223,4 +227,23 @@ func stdinIsTerminal() bool {
 	}
 	devNull, err := os.Stat(os.DevNull)
 	return err != nil || !os.SameFile(info, devNull)
+}
+
+// addCodexPromptEdit adds the prompt hook to Codex's hooks.json. When the
+// session hook already edits that file, it builds on that edit, so both
+// changes show as one diff and one write.
+func addCodexPromptEdit(edits []fileEdit, path string, uninstall bool) ([]fileEdit, error) {
+	update := agentcfg.CodexPromptHooks.SetSessionHook
+	if uninstall {
+		update = agentcfg.CodexPromptHooks.RemoveSessionHook
+	}
+	for i := range edits {
+		if edits[i].path == path {
+			newContent, err := update(edits[i].newContent)
+			edits[i].newContent = newContent
+			return edits, err
+		}
+	}
+	edit, err := planHookEdit(path, agentcfg.CodexPromptHooks, uninstall)
+	return append(edits, edit), err
 }

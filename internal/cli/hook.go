@@ -52,7 +52,7 @@ func (a *app) hookCmd() *cobra.Command {
 		},
 	}
 	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")
-	cmd.AddCommand(session)
+	cmd.AddCommand(session, a.promptHookCmd())
 	return cmd
 }
 
