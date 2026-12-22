@@ -63,6 +63,12 @@ func Build(repo string, knownAgents []string) (*Index, error) {
 	return built, errors.Join(problems...)
 }
 
+// CheckSkill reports what would stop the skill in dir from being indexed.
+func CheckSkill(dir string, knownAgents []string) error {
+	_, err := buildEntry(dir, knownAgents)
+	return err
+}
+
 func buildEntry(dir string, knownAgents []string) (Entry, error) {
 	loaded, err := skill.Load(dir)
 	if err != nil {

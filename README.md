@@ -39,7 +39,7 @@ To add to your library:
 
 ```sh
 skl new my-skill      # then fill in the SKILL.md it creates
-skl push
+skl push              # or skl push my-skill to publish only that one
 ```
 
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.

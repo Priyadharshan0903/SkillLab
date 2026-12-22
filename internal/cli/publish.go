@@ -13,6 +13,7 @@ import (
 
 	"github.com/Priyadharshan0903/SkillLab/internal/index"
 	"github.com/Priyadharshan0903/SkillLab/internal/skill"
+	"github.com/Priyadharshan0903/SkillLab/internal/source"
 	"github.com/Priyadharshan0903/SkillLab/internal/target"
 )
 
@@ -154,23 +155,54 @@ func (a *app) printImports(imports []importedSkill) {
 
 func (a *app) pushCmd() *cobra.Command {
 	var sourceAddress, message string
-	var allowSecrets bool
+	var allowSecrets, dryRun bool
 	cmd := &cobra.Command{
-		Use:   "push",
-		Short: "Rebuild index.json, then commit and push your skills",
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Use:   "push [name]...",
+		Short: "Rebuild index.json, then commit and push your skills, or only the ones you name",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(_ *cobra.Command, names []string) error {
 			repo, err := a.skillsRepo(sourceAddress)
 			if err != nil {
 				return err
 			}
-			if err := checkReadyToPublish(repo, allowSecrets); err != nil {
-				return fmt.Errorf("nothing was pushed: %w", err)
-			}
-			if err := a.pullAndReindex(repo); err != nil {
+			changed, err := a.git().ChangedSkills(repo)
+			if err != nil {
 				return err
 			}
-			changedSkills, err := a.git().Commit(repo, message)
+			names = uniqueNames(names)
+			if err := a.checkNamesToPush(repo, names, changed); err != nil {
+				return fmt.Errorf("nothing was pushed: %w", err)
+			}
+			publishing, leftOut := changed, []string{}
+			if len(names) > 0 {
+				publishing = names
+				leftOut = slices.DeleteFunc(slices.Clone(changed), func(name string) bool { return slices.Contains(names, name) })
+			}
+			if dryRun {
+				a.printPushPreview(repo, publishing, leftOut)
+				return nil
+			}
+			if len(names) == 0 {
+				if err := checkReadyToPublish(repo, allowSecrets); err != nil {
+					return fmt.Errorf("nothing was pushed: %w", err)
+				}
+				if err := a.pullAndReindex(repo); err != nil {
+					return err
+				}
+			} else {
+				if err := checkSkillsReadyToPublish(repo, names, allowSecrets); err != nil {
+					return fmt.Errorf("nothing was pushed: %w", err)
+				}
+				if err := a.pullAndIndexNamed(repo, names); err != nil {
+					return err
+				}
+			}
+			var changedSkills []string
+			if len(names) == 0 {
+				changedSkills, err = a.git().Commit(repo, message)
+			} else {
+				changedSkills, err = a.git().CommitSkills(repo, message, names)
+			}
 			if err != nil {
 				return err
 			}
@@ -178,7 +210,7 @@ func (a *app) pushCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("your changes are committed on this machine but not pushed; run skl push again: %w", err)
 			}
-			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed}, func() {
+			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed, "left_out": leftOut}, func() {
 				switch {
 				case !pushed:
 					a.printf("Nothing to push.\n")
@@ -187,6 +219,7 @@ func (a *app) pushCmd() *cobra.Command {
 				default:
 					a.printf("Pushed: %s\nRun skl update to refresh installed copies.\n", withoutControlCharacters(strings.Join(changedSkills, ", ")))
 				}
+				a.printLeftOut(leftOut)
 			})
 			return nil
 		},
@@ -194,7 +227,121 @@ func (a *app) pushCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sourceAddress, "source", "", "skills repo to use, if you have several")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "commit message")
 	cmd.Flags().BoolVar(&allowSecrets, "allow-secrets", false, "push files even if they look like credentials")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be published, and change nothing")
 	return cmd
+}
+
+func uniqueNames(names []string) []string {
+	var unique []string
+	for _, name := range names {
+		if !slices.Contains(unique, name) {
+			unique = append(unique, name)
+		}
+	}
+	return unique
+}
+
+// checkNamesToPush makes sure each named skill is in the library, or was and
+// has been deleted here, and has something to publish.
+func (a *app) checkNamesToPush(repo string, names, changed []string) error {
+	for _, name := range names {
+		if err := skill.ValidateName(name); err != nil {
+			return err
+		}
+		_, exists := source.SkillDir(repo, name)
+		if !exists && !a.git().InHead(repo, name) {
+			return fmt.Errorf("your library has no skill named %q; see skl list", name)
+		}
+		if !slices.Contains(changed, name) {
+			return fmt.Errorf("%s has no changes to publish", name)
+		}
+	}
+	return nil
+}
+
+// checkSkillsReadyToPublish checks only the named skills, so a broken draft
+// of another skill doesn't stop a finished one.
+func checkSkillsReadyToPublish(repo string, names []string, allowSecrets bool) error {
+	var problems []error
+	for _, name := range names {
+		dir, exists := source.SkillDir(repo, name)
+		if !exists {
+			continue
+		}
+		if err := index.CheckSkill(dir, target.Agents()); err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		if !allowSecrets {
+			if err := rejectSecrets(dir); err != nil {
+				problems = append(problems, fmt.Errorf("%s: %w", name, err))
+			}
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// pullAndIndexNamed pulls, then builds index.json from what will be published:
+// the last commit with the named skills as they are here. Other edits stay out
+// of it, so the index never lists a skill that wasn't published.
+func (a *app) pullAndIndexNamed(repo string, names []string) error {
+	if err := a.git().RestoreIndex(repo); err != nil {
+		return err
+	}
+	if err := a.git().Pull(repo); err != nil {
+		return fmt.Errorf("nothing was pushed; if this repo and the remote have both changed, combine them with git pull in %s: %w", a.shortPath(repo), err)
+	}
+	parent, err := os.MkdirTemp("", "skl-publish-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(parent)
+	published := filepath.Join(parent, "library")
+	if err := a.git().AddWorktree(repo, published); err != nil {
+		return err
+	}
+	defer a.git().RemoveWorktree(repo, published)
+	skillsDir := filepath.Join(published, "skills")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		return err
+	}
+	for _, name := range names {
+		destination := filepath.Join(skillsDir, name)
+		dir, exists := source.SkillDir(repo, name)
+		if !exists {
+			if err := os.RemoveAll(destination); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := skill.Replace(dir, destination, skillsDir, nil); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	built, err := index.Build(published, target.Agents())
+	if err != nil {
+		return fmt.Errorf("nothing was pushed: %w", err)
+	}
+	_, err = index.Save(repo, built)
+	return err
+}
+
+func (a *app) printPushPreview(repo string, publishing, leftOut []string) {
+	a.print(map[string]any{"repo": repo, "skills": append([]string{}, publishing...), "dry_run": true, "left_out": leftOut}, func() {
+		if len(publishing) == 0 {
+			a.printf("No skill has changes to publish.\n")
+		} else {
+			a.printf("Would publish: %s\n", withoutControlCharacters(strings.Join(publishing, ", ")))
+		}
+		a.printLeftOut(leftOut)
+		a.printf("Nothing was changed.\n")
+	})
+}
+
+func (a *app) printLeftOut(leftOut []string) {
+	if len(leftOut) > 0 {
+		a.printf("Left on this machine, not published: %s\n", withoutControlCharacters(strings.Join(leftOut, ", ")))
+	}
 }
 
 func checkReadyToPublish(repo string, allowSecrets bool) error {

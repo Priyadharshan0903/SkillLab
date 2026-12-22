@@ -384,16 +384,28 @@ Copies skill folders into your library. The skill is named by the `name` in its 
 | `--force` | Replace a different skill that has the same name |
 | `--allow-secrets` | Import files even if they look like credentials |
 
-### `skl push`
+### `skl push [name]...`
 
 Pulls, rebuilds `index.json`, then commits and pushes your library.
 
 It commits only `skills/` and `index.json`. If any skill is broken, it stops before committing anything.
 
+Name skills to publish only those, and leave your other edits on this machine:
+
+```sh
+skl push go-code-review            # publish one skill
+skl push go-code-review api-docs   # publish two
+skl push                           # publish everything, as before
+skl push go-code-review --dry-run  # show what would be published
+```
+
+With names, `skl push` checks only the named skills for mistakes and secrets, so a half-finished draft of another skill doesn't block a finished one. The published `index.json` lists only what is published, and `skl push` says which changed skills it left out. To publish a deleted skill's removal, name it too. A name that isn't in your library, or has nothing to publish, stops the push with a message.
+
 | Option | Meaning |
 | --- | --- |
 | `-m "message"` | Write the commit message yourself |
 | `--allow-secrets` | Push files even if they look like credentials |
+| `--dry-run` | List what would be published and what would be left out, and change nothing |
 
 ### `skl index [path]`
 

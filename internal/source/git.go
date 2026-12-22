@@ -139,3 +139,100 @@ func (g Git) run(dir string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
+
+// ChangedSkills lists the skills with uncommitted or untracked changes.
+func (g Git) ChangedSkills(dir string) ([]string, error) {
+	if g.hasNoCommits(dir) {
+		return skillFolders(dir)
+	}
+	entries, err := g.run(dir, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal", "--", "skills")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		path := statusPath(entry)
+		if parts := strings.Split(path, "/"); len(parts) > 2 && parts[0] == "skills" && !slices.Contains(names, parts[1]) {
+			names = append(names, parts[1])
+		}
+	}
+	return names, nil
+}
+
+// statusPath takes the path out of a git status --porcelain entry. run trims
+// the output, so the first entry may have lost its leading space.
+func statusPath(entry string) string {
+	switch {
+	case len(entry) > 3 && entry[2] == ' ':
+		return entry[3:]
+	case len(entry) > 2 && entry[1] == ' ':
+		return entry[2:]
+	}
+	return ""
+}
+
+func skillFolders(dir string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(dir, "skills"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, err
+}
+
+// InHead reports whether the last commit has the skill.
+func (g Git) InHead(dir, skillName string) bool {
+	_, err := g.run(dir, "cat-file", "-e", "HEAD:skills/"+skillName)
+	return err == nil
+}
+
+// AddWorktree checks the last commit out into an empty folder, with its own
+// staging area, for building what is about to be published. Without commits
+// it leaves the folder empty. Call RemoveWorktree when done.
+func (g Git) AddWorktree(dir, into string) error {
+	if g.hasNoCommits(dir) {
+		return nil
+	}
+	_, err := g.run(dir, "worktree", "add", "--quiet", "--detach", into, "HEAD")
+	return err
+}
+
+// RemoveWorktree removes a folder made by AddWorktree.
+func (g Git) RemoveWorktree(dir, into string) error {
+	if g.hasNoCommits(dir) {
+		return os.RemoveAll(into)
+	}
+	_, err := g.run(dir, "worktree", "remove", "--force", into)
+	return errors.Join(err, os.RemoveAll(into))
+}
+
+// CommitSkills commits the named skills and index.json, and nothing else.
+func (g Git) CommitSkills(dir, message string, names []string) (changedSkills []string, err error) {
+	paths := []string{"--", "index.json"}
+	for _, name := range names {
+		paths = append(paths, "skills/"+name)
+	}
+	paths = append(paths, publishedPaths[3:]...)
+	if _, err := g.run(dir, append([]string{"add", "--all"}, paths...)...); err != nil {
+		return nil, err
+	}
+	stagedPaths, err := g.run(dir, append([]string{"diff", "--cached", "--relative", "--name-only", "--no-renames", "-z"}, paths...)...)
+	if err != nil || stagedPaths == "" {
+		return nil, err
+	}
+	for path := range strings.SplitSeq(stagedPaths, "\x00") {
+		if parts := strings.Split(path, "/"); len(parts) > 2 && !slices.Contains(changedSkills, parts[1]) {
+			changedSkills = append(changedSkills, parts[1])
+		}
+	}
+	if message == "" {
+		message = defaultCommitMessage(changedSkills)
+	}
+	_, err = g.run(dir, append([]string{"commit", "--quiet", "-m", message}, paths...)...)
+	return changedSkills, err
+}
