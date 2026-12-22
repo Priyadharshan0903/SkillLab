@@ -41,6 +41,12 @@ var (
 	fieldLengthNorm = [fieldCount]float64{0, 0.3, 0, 0.5, 0.75}
 )
 
+// rarity is how much a word counts: less when many skills have it. It is a
+// variable so that tests can check that the ranking depends on it.
+var rarity = func(skills, found int) float64 {
+	return math.Log(1 + (float64(skills-found)+0.5)/(float64(found)+0.5))
+}
+
 const (
 	saturation         = 1.2
 	aliasWeight        = 0.8
@@ -149,7 +155,7 @@ func Search(entries []Entry, query string) []Result {
 		if found == 0 {
 			continue
 		}
-		idf := math.Log(1 + (float64(len(docs)-found)+0.5)/(float64(found)+0.5))
+		idf := rarity(len(docs), found)
 		for i, doc := range docs {
 			weighted := 0.0
 			for f := range fieldCount {
