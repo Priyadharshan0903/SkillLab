@@ -116,7 +116,7 @@ func (a *app) searchCmd() *cobra.Command {
 					current = append(current, refreshed)
 				}
 			}
-			a.printEntries(index.Search(current, query), "No skills match.")
+			a.printSearchResults(index.Search(current, query), query)
 			return nil
 		},
 	}
@@ -183,6 +183,42 @@ func (a *app) printEntries(entries []index.Entry, messageWhenEmpty string) {
 			a.printf("%s\n    %s\n", withoutControlCharacters(entry.Name), withoutControlCharacters(entry.Description))
 			if len(a.machine.Sources) > 1 {
 				a.printf("    from %s\n", entry.Source)
+			}
+		}
+	})
+}
+
+// searchHit is what search --json prints for a skill: only what an agent needs
+// to choose one. agents is left out when the skill works with every agent.
+type searchHit struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Triggers    []string `json:"triggers,omitempty"`
+	Agents      []string `json:"agents,omitempty"`
+	Source      string   `json:"source"`
+	Match       string   `json:"match"`
+}
+
+func (a *app) printSearchResults(results []index.Result, query string) {
+	hits := make([]searchHit, len(results))
+	for i, result := range results {
+		hits[i] = searchHit{Name: result.Name, Description: result.Description, Triggers: result.Triggers, Source: result.Source, Match: result.Match}
+		if !slices.Equal(slices.Sorted(slices.Values(result.Agents)), target.Agents()) {
+			hits[i].Agents = result.Agents
+		}
+	}
+	a.print(map[string]any{"skills": hits}, func() {
+		if len(results) == 0 {
+			a.printf("No skill fits %q. Try other words, or carry on without a skill.\n", withoutControlCharacters(query))
+			return
+		}
+		if results[0].Match == index.WeakMatch {
+			a.printf("These skills only mention your words in their SKILL.md text, so check that one fits before you add it:\n")
+		}
+		for _, result := range results {
+			a.printf("%s  [%s]\n    %s\n", withoutControlCharacters(result.Name), result.Match, withoutControlCharacters(result.Description))
+			if len(a.machine.Sources) > 1 {
+				a.printf("    from %s\n", result.Source)
 			}
 		}
 	})
