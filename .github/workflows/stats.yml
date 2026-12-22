@@ -1,0 +1,42 @@
+name: Stats
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the stats branch
+        run: |
+          if git ls-remote --exit-code origin refs/heads/stats >/dev/null; then
+            git fetch --depth=1 origin stats
+            git worktree add -B stats "$RUNNER_TEMP/stats" FETCH_HEAD
+          else
+            git worktree add --orphan -b stats "$RUNNER_TEMP/stats"
+          fi
+      - name: Collect the numbers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+        run: scripts/stats.sh "$RUNNER_TEMP/stats"
+      - name: Save them
+        run: |
+          cd "$RUNNER_TEMP/stats"
+          git add .
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Stats $(date -u +%Y-%m-%d)"
+          git push --quiet origin stats
