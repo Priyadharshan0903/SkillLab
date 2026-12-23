@@ -20,6 +20,7 @@ import (
 const librarySkill = "skilllab"
 
 type setupOptions struct {
+	hooks         []string
 	hook          bool
 	claudeNote    bool
 	codexHook     bool
@@ -47,13 +48,17 @@ func (a *app) setupCmd() *cobra.Command {
 		Long: "Installs the skilllab skill for every project on this machine. It tells your agents\n" +
 			"to search your library with skl when they need a skill they don't have.\n" +
 			"If your library doesn't have the skill yet, setup adds it there first.\n\n" +
-			"--hook and --claude-md also tell Claude Code about skl at the start of every session.\n" +
-			"--codex-hook does the same for Codex, which runs the hook once you trust it with /hooks.\n" +
-			"--cursor-hook does the same for Cursor.\n" +
-			"They show the change and ask before writing. Run setup again to refresh what it installed.",
-		Example: "  skl setup\n  skl setup --hook --claude-md\n  skl setup --codex-hook --cursor-hook\n  skl setup --hook --dry-run\n  skl setup --show\n  skl setup --uninstall",
+			"--hooks all adds a session hook that tells each agent that is turned on about skl at the\n" +
+			"start of every session. --hooks codex,cursor picks the agents instead. Codex runs its hook\n" +
+			"once you trust it with /hooks. --claude-md also adds a short note to Claude Code's CLAUDE.md.\n" +
+			"--hook, --codex-hook and --cursor-hook add one agent's hook, as before.\n" +
+			"Setup shows every change and asks once before writing. Run it again to refresh what it installed.",
+		Example: "  skl setup\n  skl setup --hooks all\n  skl setup --hooks codex,cursor\n  skl setup --hooks all --claude-md --dry-run\n  skl setup --show\n  skl setup --uninstall --hooks all\n  skl setup --uninstall",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
+			if err := a.chooseHooks(&options, uninstall); err != nil {
+				return err
+			}
 			switch {
 			case show:
 				return a.showSetup()
@@ -64,6 +69,7 @@ func (a *app) setupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&options.force, "force", false, "replace an installed copy even if it was edited")
+	cmd.Flags().StringSliceVar(&options.hooks, "hooks", nil, "add session hooks that tell agents about skl: all for every agent that is turned on, or names such as codex,cursor")
 	cmd.Flags().BoolVar(&options.hook, "hook", false, "also add a Claude Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().BoolVar(&options.codexHook, "codex-hook", false, "also add a Codex session hook that tells agents about skl")
@@ -73,10 +79,70 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hooks and the note")
 	cmd.Flags().BoolVarP(&options.yes, "yes", "y", false, "make the changes without asking")
 	cmd.Flags().StringVar(&options.sourceAddress, "source", "", "skills repo to use, if you have several")
-	for _, other := range []string{"dry-run", "uninstall", "hook", "claude-md", "codex-hook", "cursor-hook", "yes", "force"} {
+	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
 	return cmd
+}
+
+// hooksForAll is the value of --hooks that means every agent.
+const hooksForAll = "all"
+
+// chooseHooks turns --hooks into the per-agent options. all means every agent
+// that is turned on, or for --uninstall, every agent that has the hook.
+func (a *app) chooseHooks(options *setupOptions, uninstall bool) error {
+	if len(options.hooks) == 0 {
+		return nil
+	}
+	enabled := map[string]*bool{target.ClaudeCode: &options.hook}
+	for _, hook := range a.separateHooks(options) {
+		enabled[hook.agent] = hook.enabled
+	}
+	for _, value := range options.hooks {
+		value = strings.TrimSpace(strings.ToLower(value))
+		switch {
+		case value == hooksForAll:
+			if len(options.hooks) > 1 {
+				return fmt.Errorf("--hooks takes %s or agent names, not both", hooksForAll)
+			}
+			if uninstall {
+				return a.chooseInstalledHooks(options)
+			}
+			for _, agent := range a.machine.Agents {
+				if flag, ok := enabled[agent]; ok {
+					*flag = true
+				}
+			}
+			if len(a.machine.Agents) == 0 {
+				return fmt.Errorf("no agents are turned on; choose some of %s with: skl agents --global <name>...", strings.Join(target.Agents(), ", "))
+			}
+		case enabled[value] != nil:
+			*enabled[value] = true
+		default:
+			return fmt.Errorf("--hooks: unknown agent %q; use %s or some of %s", value, hooksForAll, strings.Join(target.Agents(), ", "))
+		}
+	}
+	return nil
+}
+
+func (a *app) chooseInstalledHooks(options *setupOptions) error {
+	settingsPath, _ := claudeFilePaths(target.ClaudeDir(a.home))
+	settings, err := readFileIfExists(settingsPath)
+	if err != nil {
+		return err
+	}
+	options.hook = agentcfg.ClaudeSettings.HasSessionHook(settings)
+	for _, hook := range a.separateHooks(options) {
+		installed, err := hook.installed()
+		if err != nil {
+			return err
+		}
+		*hook.enabled = installed
+	}
+	if !options.hook && !options.codexHook && !options.cursorHook {
+		return errors.New("no agent has a session hook from skl, so there is nothing to remove")
+	}
+	return nil
 }
 
 func (a *app) installSetup(options setupOptions) error {

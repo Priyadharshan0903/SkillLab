@@ -224,18 +224,32 @@ If your library doesn't have the `skilllab` skill, `skl setup` adds it. Run `skl
 
 It covers the agents that `skl agents --global` shows as on.
 
-A skill only helps if the agent loads it. Four optional extras help your agents hear about `skl` at the start of every session:
+A skill only helps if the agent loads it. Session hooks help your agents hear about `skl` at the start of every session. The easiest way to add them is one option:
+
+```sh
+skl setup --hooks all               # every agent that is turned on
+skl setup --hooks codex,cursor      # only these agents
+skl setup --hooks all --dry-run     # preview every change
+skl setup --uninstall --hooks all   # remove the hooks, keep the skill
+```
+
+`--hooks all` covers the agents that `skl agents --global` shows as on, and shows all the changes in one preview with one question. With `--uninstall`, `all` means every agent that has a hook from `skl`. The agent names are `claude-code`, `codex` and `cursor`. `--hooks` needs a value, so `skl setup --hooks` alone asks for one instead of guessing.
+
+`--hooks` does what these older options do one agent at a time. They still work:
 
 - `--hook` adds `skl hook session` to the `SessionStart` hooks in Claude Code's `settings.json`. The hook tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It does nothing when `skl` isn't installed, and a broken `skl` config never fails a session.
-- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
 - `--codex-hook` adds the same kind of `SessionStart` hook to Codex's `hooks.json`. It works on a machine that uses only Codex. [Codex needs your trust](#trust-the-codex-hook) before it runs the hook.
 - `--cursor-hook` adds a `sessionStart` hook to `~/.cursor/hooks.json`. It works on a machine that uses only Cursor.
+
+`--claude-md` isn't a hook, so `--hooks` doesn't add it:
+
+- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
 
 Before it writes any of these files, `skl setup` shows the change as a diff and asks. `--uninstall` also asks before it removes the `skilllab` skill. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, with stdin from a pipe or `/dev/null`, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first. Answering no to an install leaves the files alone but still installs the skill; answering no to an uninstall removes nothing.
 
 `skl setup` checks that it can install the skill before it writes anything, so if it stops with an error, such as several libraries and no `--source`, or an edited copy of the skill, your agent's files are unchanged. `--uninstall` checks in the same way before it removes everything.
 
-The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
+The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hooks all --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
 If `settings.json` or `hooks.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original beside it, with `.skl-backup` added to the name and the same file permissions.
 
