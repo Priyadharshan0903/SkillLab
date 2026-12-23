@@ -167,3 +167,24 @@ func TestOtherFormsOfAWordMatch(t *testing.T) {
 		}
 	}
 }
+
+// TestPoorMatchesAreWeak covers issue #36: a short typo match and a skill that
+// has fewer than half of the search's words are not strong matches.
+func TestPoorMatchesAreWeak(t *testing.T) {
+	entries := []Entry{
+		{Name: "react-components", Description: "Build accessible React components with hooks.", Tags: []string{"react"}},
+		{Name: "helm-charts", Description: "Package applications as Helm charts.", Tags: []string{"helm", "kubernetes"}},
+		{Name: "terraform-plan", Description: "Review a Terraform plan before it is applied."},
+	}
+	for query, want := range map[string]string{
+		"book a flight":             "-",
+		"kubernetes network policy": "helm-charts?",
+		"kubernetes helm":           "helm-charts",
+		"terrafrom":                 "terraform-plan",
+		"hooks":                     "react-components",
+	} {
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+}
