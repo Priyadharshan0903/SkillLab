@@ -11,20 +11,39 @@ import (
 	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 )
 
-const hookSignature = "skl hook session"
+const (
+	hookSignature       = "skl hook session"
+	promptHookSignature = "skl hook prompt"
+)
 
 type HookFile struct {
 	name         string
 	event        string
 	command      string
 	cursorFormat bool
+	// signature finds skl's own hook among the user's. Empty means the
+	// session hook's.
+	signature string
 }
 
 var (
 	ClaudeSettings = HookFile{name: "settings.json", event: "SessionStart", command: quietCommand(hookSignature)}
 	CodexHooks     = HookFile{name: "hooks.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent codex")}
 	CursorHooks    = HookFile{name: "hooks.json", event: "sessionStart", command: quietCommand(hookSignature + " --agent cursor"), cursorFormat: true}
+	// CodexPromptHooks runs skl hook prompt when the user submits a prompt in
+	// Codex. It is opt-in and separate from the session hook.
+	CodexPromptHooks = HookFile{name: "hooks.json", event: "UserPromptSubmit", command: quietCommand(promptHookSignature + " --agent codex"), signature: promptHookSignature}
 )
+
+func (f HookFile) isSklHook(hook any) bool {
+	signature := f.signature
+	if signature == "" {
+		signature = hookSignature
+	}
+	fields, _ := hook.(jsonObject)
+	command, _ := fields["command"].(string)
+	return strings.Contains(command, signature)
+}
 
 type jsonObject = map[string]any
 
@@ -37,7 +56,7 @@ func (f HookFile) SetSessionHook(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sklHooks := findSklHooks(groups)
+	sklHooks := f.findSklHooks(groups)
 	for _, hook := range sklHooks {
 		hook["command"] = f.command
 	}
@@ -64,10 +83,10 @@ func (f HookFile) RemoveSessionHook(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(findSklHooks(groups)) == 0 {
+	if len(f.findSklHooks(groups)) == 0 {
 		return data, nil
 	}
-	if remaining := withoutSklHooks(groups); len(remaining) > 0 {
+	if remaining := f.withoutSklHooks(groups); len(remaining) > 0 {
 		hooks[f.event] = remaining
 	} else {
 		delete(hooks, f.event)
@@ -80,7 +99,7 @@ func (f HookFile) RemoveSessionHook(data []byte) ([]byte, error) {
 
 func (f HookFile) HasSessionHook(data []byte) bool {
 	_, _, groups, err := f.readSessionHooks(data)
-	return err == nil && len(findSklHooks(groups)) > 0
+	return err == nil && len(f.findSklHooks(groups)) > 0
 }
 
 func (f HookFile) readSessionHooks(data []byte) (settings, hooks jsonObject, groups []any, err error) {
@@ -96,11 +115,11 @@ func (f HookFile) readSessionHooks(data []byte) (settings, hooks jsonObject, gro
 	return settings, hooks, groups, nil
 }
 
-func findSklHooks(groups []any) []jsonObject {
+func (f HookFile) findSklHooks(groups []any) []jsonObject {
 	var found []jsonObject
 	for _, group := range groups {
 		for _, hook := range append(hooksInGroup(group), group) {
-			if isSklHook(hook) {
+			if f.isSklHook(hook) {
 				found = append(found, hook.(jsonObject))
 			}
 		}
@@ -108,14 +127,14 @@ func findSklHooks(groups []any) []jsonObject {
 	return found
 }
 
-func withoutSklHooks(groups []any) []any {
+func (f HookFile) withoutSklHooks(groups []any) []any {
 	var keptGroups []any
 	for _, group := range groups {
-		if isSklHook(group) {
+		if f.isSklHook(group) {
 			continue
 		}
-		if hooks := hooksInGroup(group); slices.ContainsFunc(hooks, isSklHook) {
-			hooks = slices.DeleteFunc(hooks, isSklHook)
+		if hooks := hooksInGroup(group); slices.ContainsFunc(hooks, f.isSklHook) {
+			hooks = slices.DeleteFunc(hooks, f.isSklHook)
 			if len(hooks) == 0 {
 				continue
 			}
@@ -130,12 +149,6 @@ func hooksInGroup(group any) []any {
 	fields, _ := group.(jsonObject)
 	hooks, _ := fields["hooks"].([]any)
 	return hooks
-}
-
-func isSklHook(hook any) bool {
-	fields, _ := hook.(jsonObject)
-	command, _ := fields["command"].(string)
-	return strings.Contains(command, hookSignature)
 }
 
 func (f HookFile) decode(data []byte) (jsonObject, error) {

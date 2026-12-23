@@ -232,18 +232,32 @@ If your library doesn't have the `skilllab` skill, `skl setup` adds it. Run `skl
 
 It covers the agents that `skl agents --global` shows as on.
 
-A skill only helps if the agent loads it. Four optional extras help your agents hear about `skl` at the start of every session:
+A skill only helps if the agent loads it. Session hooks help your agents hear about `skl` at the start of every session. The easiest way to add them is one option:
+
+```sh
+skl setup --hooks all               # every agent that is turned on
+skl setup --hooks codex,cursor      # only these agents
+skl setup --hooks all --dry-run     # preview every change
+skl setup --uninstall --hooks all   # remove the hooks, keep the skill
+```
+
+`--hooks all` covers the agents that `skl agents --global` shows as on, and shows all the changes in one preview with one question. With `--uninstall`, `all` means every agent that has a hook from `skl`. The agent names are `claude-code`, `codex` and `cursor`. `--hooks` needs a value, so `skl setup --hooks` alone asks for one instead of guessing.
+
+`--hooks` does what these older options do one agent at a time. They still work:
 
 - `--hook` adds `skl hook session` to the `SessionStart` hooks in Claude Code's `settings.json`. The hook tells the agent how to search and add skills. If the `skilllab` skill isn't where this Claude Code looks for skills, it says so and suggests `skl setup`. It does nothing when `skl` isn't installed, and a broken `skl` config never fails a session.
-- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
 - `--codex-hook` adds the same kind of `SessionStart` hook to Codex's `hooks.json`. It works on a machine that uses only Codex. [Codex needs your trust](#trust-the-codex-hook) before it runs the hook.
 - `--cursor-hook` adds a `sessionStart` hook to `~/.cursor/hooks.json`. It works on a machine that uses only Cursor.
+
+`--claude-md` isn't a hook, so `--hooks` doesn't add it:
+
+- `--claude-md` adds a short note about `skl` to Claude Code's `CLAUDE.md`, between markers that start with `<!-- skl:begin` and end with `<!-- skl:end -->`. Your own text outside the markers is never changed.
 
 Before it writes any of these files, `skl setup` shows the change as a diff and asks. `--uninstall` also asks before it removes the `skilllab` skill. Pass `--yes` to skip the question. Without a terminal (for example when an agent runs it, with stdin from a pipe or `/dev/null`, or with `--json`) it refuses unless you pass `--yes`, so an agent has to ask you first. Answering no to an install leaves the files alone but still installs the skill; answering no to an uninstall removes nothing.
 
 `skl setup` checks that it can install the skill before it writes anything, so if it stops with an error, such as several libraries and no `--source`, or an edited copy of the skill, your agent's files are unchanged. `--uninstall` checks in the same way before it removes everything.
 
-The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hook --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
+The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hooks all --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
 If `settings.json` or `hooks.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original beside it, with `.skl-backup` added to the name and the same file permissions.
 
@@ -292,6 +306,19 @@ skl setup --uninstall                    # take away the skill, the hooks and th
 
 Prints what the session hook tells the agent, as the JSON that agent expects. `skl setup` adds it with `--hook`, `--codex-hook` or `--cursor-hook`. It describes Claude Code unless you pass `--agent codex` or `--agent cursor`. You don't need to run it yourself, but it is a quick way to see what the agent will read.
 
+### `skl hook prompt`
+
+An opt-in hook for Codex's `UserPromptSubmit`. Add it with `skl setup --codex-prompt-hook`, and run `/hooks` in Codex to trust it.
+
+When your whole prompt is one of a skill's `metadata.triggers`, ignoring case and extra spaces, it tells the agent which skill matched and how to read it with `skl show <name> --source <repo> --json`. The agent decides whether to use it. The hook never installs a skill or runs its scripts.
+
+- It matches whole prompts only: with the trigger `hello skl`, `HELLO  SKL` matches, but `hello`, `hello sklab` and `Explain "hello skl"` don't. A skill that only mentions the phrase in its description doesn't match either.
+- If two skills share the trigger, the hint lists both and asks the agent to check with you, instead of picking one.
+- It reads only each library's `index.json`, never a skill's text, so it stays fast with large libraries. Run `skl index` after adding a trigger, and the next prompt sees it without restarting the session.
+- It works offline, and never logs or sends your prompt. If its input, config or index can't be read, it prints nothing and the conversation carries on.
+
+The session hook still tells the agent about `skl` once at the start, so keep it for general discovery and for agents without a prompt hook. `skl setup --uninstall --codex-prompt-hook` removes the prompt hook and keeps everything else, and `skl uninstall` removes it with the rest.
+
 ### `skl list`
 
 Lists every skill in your library with its description.
@@ -336,6 +363,32 @@ skl sync -g           # refresh an existing global installation
 Use `--source <repo>` to select a library. Repeat the preview, write and sync after changing triggers. Start a fresh agent session to load the description. These commands do not publish changes.
 
 A trigger helps the agent choose a skill. The agent still decides whether to search. The example checks the requested phrase and source before installing and skips quoted examples and unrelated greetings.
+
+### `skl marketplace init`
+
+Lets the Claude desktop app use your skills repo as a plugin marketplace. Run it inside your skills repo, or anywhere with `--source`:
+
+```sh
+$ skl marketplace init
+created    .claude-plugin/plugin.json
+created    .claude-plugin/marketplace.json
+created    icon.png
+
+skl push publishes only skills/ and index.json, so publish these files with git:
+  git add .claude-plugin icon.png
+  git commit -m "Add Claude plugin marketplace"
+  git push
+Then in the Claude desktop app, open Explore > Plugins > Add marketplace and enter: you/my-skills
+```
+
+It writes `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`, with the name and owner taken from the repo's git remote, and a default `icon.png`. The icon is drawn by `skl`, and its colour comes from the name, so it is the same every time for the same repo. Files that already exist are skipped. `--force` replaces them after showing the change and asking, or straight away with `--yes`.
+
+| Option | Meaning |
+| --- | --- |
+| `--name`, `--owner` | Set the name or owner yourself, for example when the remote isn't on a host such as GitHub |
+| `--force` | Replace files that already exist, after asking |
+| `--dry-run` | Show what would be written, and change nothing |
+| `--source` | Skills repo to use, if you have several |
 
 ### `skl show <name>`
 
@@ -456,6 +509,30 @@ If there is nothing to push but you edited an installed copy, global or in the c
 
 Rebuilds `index.json` without committing. You rarely need it, because `skl push` does this for you.
 
+### `skl doctor`
+
+Checks your setup and says how to fix each problem it finds:
+
+```text
+$ skl doctor
+[ok] git is installed (/usr/bin/git)
+[ok] one skl on your PATH (/opt/homebrew/bin/skl)
+[ok] ~/.skilllab/config.json can be read
+[!!] library github.com/you/my-skills: 2 skills changed here but not published: api-docs, pdf
+     fix: skl push
+[ok] library github.com/you/my-skills: 8 skills, up to date
+[ok] installed skills: 5 copies match your library
+[ok] claude-code has the skilllab skill
+[--] Cursor session hook is not installed (optional)
+     add it: skl setup --cursor-hook
+```
+
+It checks that git is installed and only one `skl` is on your `PATH`, that `~/.skilllab/config.json` and the project's `.skilllab.json` can be read, that each library has no unpublished edits, broken skills, unpushed commits or unfinished merge, and that the installed skills match your library and weren't edited. For each agent that is turned on, it checks the `skilllab` skill and the optional hooks and note from `skl setup`.
+
+It also asks each library's remote whether it has new changes, and SkillLab's own repo whether a newer `skl` is out. These need the network. If a library can't be reached, that is a problem; the version check is skipped quietly. `--offline` skips both.
+
+`skl doctor` only reads. It never fixes anything, keeps going after a failed check, and works with no library or a broken config. `[!!]` is a problem and `[--]` an optional extra. It exits with 1 only when there is a problem. `--json` gives agents the same list, with each check's `name`, `status` (`ok`, `problem` or `optional`) and `fix`.
+
 ### `skl uninstall`
 
 Removes everything `skl` added to this machine:
@@ -514,6 +591,8 @@ A `.skilllab.json` looks like this:
 ```
 
 ## Fixing errors
+
+Start with `skl doctor`. It runs the checks below together and says how to fix each problem it finds. If you still need help, look for the message in the table.
 
 | Message | What to do |
 | --- | --- |

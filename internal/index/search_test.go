@@ -1,7 +1,6 @@
 package index
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,33 +49,14 @@ func describe(results []Result) string {
 // sample library next to it.
 func TestSearchCases(t *testing.T) {
 	entries := loadLibrary(t, filepath.Join("testdata", "search", "library"))
-	file, err := os.Open(filepath.Join("testdata", "search", "cases.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	cases := 0
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		query, want, ok := strings.Cut(line, "=>")
-		if !ok {
-			t.Fatalf("no => in %q", line)
-		}
-		cases++
-		query, want = strings.TrimSpace(query), strings.Join(strings.Fields(want), " ")
-		if got := describe(Search(entries, query)); got != want {
-			t.Errorf("search %q = %s, want %s", query, got, want)
+	cases := readSearchCases(t)
+	for _, c := range cases {
+		if got := describe(Search(entries, c.query)); got != c.want {
+			t.Errorf("search %q = %s, want %s", c.query, got, c.want)
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if cases < 30 {
-		t.Fatalf("only %d cases", cases)
+	if len(cases) < 30 {
+		t.Fatalf("only %d cases", len(cases))
 	}
 }
 

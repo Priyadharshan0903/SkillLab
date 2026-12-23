@@ -23,6 +23,8 @@ skl push                                        # publishes the skilllab skill t
 | Codex | `--codex-hook`, then run `/hooks` in Codex to review and trust it |
 | Cursor | `--cursor-hook`, which [doesn't reach every Cursor window yet](docs/cli.md#where-the-cursor-hook-works) |
 
+To add the session hook for every agent that `skl agents --global` shows as on, use `skl setup --hooks all --claude-md` instead, or pick agents with `--hooks codex,cursor`.
+
 Start a new agent session afterwards. `skl setup --show` checks what is in place. On another machine, run the same steps with the same repo; there is nothing to push.
 
 ### Or let your agent set it up
@@ -55,6 +57,7 @@ skl add go-code-review
 skl status            # compare installed copies with GitHub
 skl status --all      # include other known projects
 skl update --all      # pull once and sync those projects
+skl doctor            # find setup problems and how to fix them
 ```
 
 After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
@@ -67,6 +70,8 @@ To add to your library:
 skl new my-skill      # then fill in the SKILL.md it creates
 skl push
 ```
+
+To use your skills in the Claude desktop app, run `skl marketplace init` in your skills repo. It writes the plugin and marketplace files and an icon, then tells you how to add the repo in the app.
 
 To have your agents suggest every library skill when you type its name, run [`skl link`](docs/cli.md#skl-link).
 
@@ -106,7 +111,7 @@ agents: [claude-code]   # leave out to support every agent
 - `skl` never runs a skill's scripts. It lists them when it installs a skill, so you can read them first.
 - `skl import` and `skl push` stop if a file looks like it holds a secret, such as `.env` or a private key.
 - It only uses skills repos you set up with `skl init`, whatever a project's `.skilllab.json` asks for.
-- `skl setup` changes Claude Code's `settings.json` and `CLAUDE.md` only with `--hook` or `--claude-md`, and the `hooks.json` of Codex or Cursor only with `--codex-hook` or `--cursor-hook`, after showing the diff and getting a yes. Without a terminal it needs `--yes`, so an agent can't do it quietly. It keeps your original `settings.json` or `hooks.json` with `.skl-backup` added to the name, and leaves a file it can't read safely untouched.
+- `skl setup` changes Claude Code's `settings.json` and `CLAUDE.md` only with `--hooks`, `--hook` or `--claude-md`, and the `hooks.json` of Codex or Cursor only with `--hooks`, `--codex-hook` or `--cursor-hook`, after showing the diff and getting a yes. Without a terminal it needs `--yes`, so an agent can't do it quietly. It keeps your original `settings.json` or `hooks.json` with `.skl-backup` added to the name, and leaves a file it can't read safely untouched.
 
 ## Develop
 

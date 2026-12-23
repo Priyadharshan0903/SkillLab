@@ -61,4 +61,25 @@ summarize a meeting => -
 css layout => -
 # Loose matches. Nothing fits, and the label tells the agent so.
 resize images => k8s-debug?
-write unit tests for python => go-code-review?
+
+# Skills that compete for the same words (issue #28). Each search below
+# depends on one ranking setting, and TestRankingSettingsMatter checks that
+# changing that setting changes at least one answer.
+#
+# Field weights: a word in a skill's name beats the same word in another
+# skill's description and body.
+audit => dependency-audit security-review
+# Length adjustment: one mention in a short SKILL.md beats two mentions in a
+# long one.
+conftest => python-testing? test-coverage?
+# Rarity: when each skill matches one of the words, the skill with the rarer
+# word comes first ("database" is in two skills, "secrets" in one).
+database secrets => security-review sql-tuning sql-migrations
+# The rest check that the new skills don't crowd out the right answer.
+write unit tests for python => python-testing test-coverage
+pytest fixtures => python-testing
+security => security-review
+review pull request => code-review
+review migrations => sql-migrations
+test coverage => test-coverage
+vulnerable packages => dependency-audit

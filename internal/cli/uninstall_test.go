@@ -53,7 +53,7 @@ func (e *env) sameFiles(before map[string]string) {
 
 func (e *env) installEverything() {
 	e.t.Helper()
-	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--cursor-hook", "--yes")
+	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--yes")
 	e.ok("push")
 	e.ok("add", "--global", "k8s-debug")
 	e.ok("add", "go-review")
