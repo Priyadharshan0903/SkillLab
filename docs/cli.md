@@ -317,9 +317,9 @@ Lists every skill in your library with its description.
 
 ### `skl search <words>...`
 
-Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, [keywords](#search-keywords), descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least four characters long that no skill uses.
+Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, [keywords](#search-keywords), descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least five characters long that no skill uses.
 
-Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags, keywords or description. A weak match only uses them in its `SKILL.md` text, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
+Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags, keywords or description. A weak match only uses them in its `SKILL.md` text, or has fewer than half of your words when no skill has them all, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
 
 ```sh
 $ skl search rust
