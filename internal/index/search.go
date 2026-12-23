@@ -51,7 +51,7 @@ const (
 	saturation         = 1.2
 	aliasWeight        = 0.8
 	typoWeight         = 0.5
-	minTypoCheckLength = 4
+	minTypoCheckLength = 5
 )
 
 var aliases = groupsToAliases([][]string{
@@ -189,6 +189,14 @@ func selectResults(hits []hit, termCount int) []Result {
 	coversAll := func(h hit) bool { return h.wholeTrigger || h.matchedTerms == termCount }
 	if slices.ContainsFunc(hits, coversAll) {
 		hits = slices.DeleteFunc(hits, func(h hit) bool { return !coversAll(h) })
+	} else if termCount >= 2 {
+		// No skill has every word. One that has fewer than half of them isn't
+		// a strong match, however well it scores on those.
+		for i := range hits {
+			if hits[i].matchedTerms*2 < termCount {
+				hits[i].strong = false
+			}
+		}
 	}
 	if slices.ContainsFunc(hits, func(h hit) bool { return h.strong }) {
 		hits = slices.DeleteFunc(hits, func(h hit) bool { return !h.strong })
