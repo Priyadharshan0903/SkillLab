@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	FileName     = "SKILL.md"
-	MarkerFile   = ".skilllab-managed"
-	LauncherFile = ".skilllab-launcher"
+	FileName   = "SKILL.md"
+	MarkerFile = ".skilllab-managed"
 
 	maxNameLength = 64
 )

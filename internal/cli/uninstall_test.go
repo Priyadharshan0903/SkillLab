@@ -21,7 +21,10 @@ func (e *env) files() map[string]string {
 		if entry.Name() == ".git" {
 			return filepath.SkipDir
 		}
-		if entry.IsDir() {
+		if entry.Type()&fs.ModeSymlink != 0 {
+			destination, _ := os.Readlink(path)
+			found[relative] = "link to " + destination
+		} else if entry.IsDir() {
 			found[relative] = "folder"
 		} else {
 			found[relative] = e.read(path)
@@ -53,7 +56,7 @@ func (e *env) sameFiles(before map[string]string) {
 
 func (e *env) installEverything() {
 	e.t.Helper()
-	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--yes")
+	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--menus", "--yes")
 	e.ok("push")
 	e.ok("add", "--global", "k8s-debug")
 	e.ok("add", "go-review")

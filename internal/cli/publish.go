@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Priyadharshan0903/SkillLab/internal/fileio"
 	"github.com/Priyadharshan0903/SkillLab/internal/index"
 	"github.com/Priyadharshan0903/SkillLab/internal/skill"
 	"github.com/Priyadharshan0903/SkillLab/internal/source"
@@ -94,8 +93,8 @@ func planImport(folder, repo string, force bool) (importedSkill, error) {
 	if err != nil {
 		return importedSkill{}, err
 	}
-	if fileio.Exists(filepath.Join(from, skill.LauncherFile)) {
-		return importedSkill{}, fmt.Errorf("%s is a launcher that skl link made, not the skill itself; edit the skill in your library instead", folder)
+	if target.IsMenuLink(filepath.Clean(absolutePath)) {
+		return importedSkill{}, fmt.Errorf("%s is a link to the skill in your library, so edits there are already in your library; run skl push to publish them", folder)
 	}
 	loaded, err := skill.LoadFromAnyFolder(from)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -214,7 +213,7 @@ func (a *app) pushCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("your changes are committed on this machine but not pushed; run skl push again: %w", err)
 			}
-			a.refreshLaunchers()
+			a.refreshMenus()
 			editedCopies := []string{}
 			var hint string
 			if !pushed {

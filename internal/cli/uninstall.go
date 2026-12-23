@@ -121,19 +121,28 @@ func (a *app) planUninstall() (*uninstallPlan, error) {
 func (a *app) planFileCleanup(plan *uninstallPlan) error {
 	for _, dir := range a.withDefaultFolder(target.ClaudeDir(a.home), ".claude") {
 		settingsPath, notePath := claudeFilePaths(dir)
-		if err := plan.cleanFile(settingsPath, agentcfg.ClaudeSettings.RemoveSessionHook); err != nil {
+		overrides := a.loadMenuState().ClaudeOverrides[settingsPath]
+		removeOurs := func(content []byte) ([]byte, error) {
+			content, err := agentcfg.ClaudeSettings.RemoveSessionHook(content)
+			if err != nil || len(overrides) == 0 {
+				return content, err
+			}
+			updated, _, err := agentcfg.SetSkillOverrides(content, nil, overrides)
+			return updated, err
+		}
+		if err := plan.cleanFile(settingsPath, removeOurs, len(overrides) > 0); err != nil {
 			return err
 		}
-		if err := plan.cleanFile(notePath, removeNote); err != nil {
+		if err := plan.cleanFile(notePath, removeNote, false); err != nil {
 			return err
 		}
 	}
 	for _, dir := range a.withDefaultFolder(target.CodexDir(a.home), ".codex") {
-		if err := plan.cleanFile(filepath.Join(dir, "hooks.json"), removeCodexHooks); err != nil {
+		if err := plan.cleanFile(filepath.Join(dir, "hooks.json"), removeCodexHooks, false); err != nil {
 			return err
 		}
 	}
-	return plan.cleanFile(filepath.Join(a.home, ".cursor", "hooks.json"), agentcfg.CursorHooks.RemoveSessionHook)
+	return plan.cleanFile(filepath.Join(a.home, ".cursor", "hooks.json"), agentcfg.CursorHooks.RemoveSessionHook, false)
 }
 
 // removeCodexHooks takes out both of skl's Codex hooks: the session hook and
@@ -150,14 +159,16 @@ func (a *app) withDefaultFolder(current, defaultName string) []string {
 	return slices.Compact([]string{current, filepath.Join(a.home, defaultName)})
 }
 
-func (p *uninstallPlan) cleanFile(path string, removeOurs func([]byte) ([]byte, error)) error {
+// cleanFile edits a file only when it mentions skl, unless always says skl
+// wrote to it in a way that doesn't say so, such as skillOverrides entries.
+func (p *uninstallPlan) cleanFile(path string, removeOurs func([]byte) ([]byte, error), always bool) error {
 	backupPath := path + backupSuffix
 	hasBackup := fileio.Exists(backupPath)
 	if hasBackup {
 		p.backups = append(p.backups, backupPath)
 	}
 	content, err := readFileIfExists(path)
-	if err != nil || !bytes.Contains(content, []byte("skl")) {
+	if err != nil || (!always && !bytes.Contains(content, []byte("skl"))) {
 		return err
 	}
 	edit, err := planEdit(path, removeOurs)
@@ -214,11 +225,11 @@ func (a *app) planSkillRemovals(plan *uninstallPlan) error {
 	if err != nil {
 		return err
 	}
-	launchers, err := target.PlanLauncherRemovals(folders)
+	links, err := target.PlanMenuLinkRemovals(folders)
 	if err != nil {
 		return err
 	}
-	plan.installedSkills = append(plan.installedSkills, launchers...)
+	plan.installedSkills = append(plan.installedSkills, links...)
 	safeRemovals, err := target.Plan(folders, nil, false)
 	for _, edited := range conflictsIn(safeRemovals) {
 		plan.unpublished = append(plan.unpublished, a.shortPath(edited.Path)+" (edited after it was installed; to publish it, run skl import --force, skl push and then skl sync)")
@@ -284,7 +295,7 @@ func (a *app) unpublishedLibraryChanges(dataFolder string) ([]string, error) {
 
 func isDataFile(dataFolder, path string) bool {
 	name := filepath.Base(path)
-	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json" || name == pullStampFile)
+	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json" || name == pullStampFile || name == menusFile)
 	return isConfig || name == ".DS_Store" || strings.HasPrefix(name, ".skilllab-tmp-")
 }
 

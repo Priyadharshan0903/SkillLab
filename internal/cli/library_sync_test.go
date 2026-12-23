@@ -40,7 +40,7 @@ func (e *env) setPullState(state pullState) {
 func TestFailedBackgroundPullIsReported(t *testing.T) {
 	e := newEnv(t)
 	e.ok("init", "--repo", e.repo)
-	e.ok("link")
+	e.ok("setup", "--menus", "--yes")
 	e.ok("hook", "refresh")
 	if got := e.sessionContext(); hasSyncNote(got) {
 		t.Errorf("nothing to report after a good pull: %s", got)
@@ -119,7 +119,7 @@ func TestSessionNamesSkillsBehindTheLibrary(t *testing.T) {
 		t.Errorf("without skl link the hook says nothing about the library: %s", got)
 	}
 
-	e.ok("link")
+	e.ok("setup", "--menus", "--yes")
 	e.setPullState(pullState{})
 	e.ok("hook", "refresh")
 	got := e.sessionContext()

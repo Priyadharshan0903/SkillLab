@@ -65,7 +65,6 @@ func (a *app) rootCmd() *cobra.Command {
 		a.initCmd(), a.setupCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.statusCmd(), a.agentsCmd(),
 		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(), a.uninstallCmd(), a.doctorCmd(),
-		a.linkCmd(), a.unlinkCmd(),
 	)
 	return root
 }

@@ -142,9 +142,12 @@ func (a *app) librarySyncNotes() string {
 // sessionNotes loads what librarySyncNotes needs. Without skl link there is no
 // background pull, so there is nothing to report.
 func (a *app) sessionNotes() string {
-	if err := a.loadEnvironment(); err != nil || !a.machine.Launchers {
+	if err := a.loadEnvironment(); err != nil || !a.menusOn() {
 		return ""
 	}
+	// Add or remove links for skills that changed in the last background
+	// pull. This reads only local files.
+	_, _, _ = a.syncMenus()
 	return a.librarySyncNotes()
 }
 
