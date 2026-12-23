@@ -55,6 +55,7 @@ skl add go-code-review
 skl status            # compare installed copies with GitHub
 skl status --all      # include other known projects
 skl update --all      # pull once and sync those projects
+skl doctor            # find setup problems and how to fix them
 ```
 
 After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
