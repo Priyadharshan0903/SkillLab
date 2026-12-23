@@ -149,6 +149,25 @@ func BenchmarkSearch(b *testing.B) {
 	}
 }
 
+// TestOtherFormsOfAWordMatch covers issue #39: the stemmer joins words from
+// the same root, not only plurals and -ing or -ed endings.
+func TestOtherFormsOfAWordMatch(t *testing.T) {
+	entries := []Entry{
+		{Name: "a11y-audit", Description: "Audit web pages for accessibility."},
+		{Name: "i18n-setup", Description: "Prepare an app for localization."},
+		{Name: "release-deploy", Description: "Deploy a release to production."},
+	}
+	for query, want := range map[string]string{
+		"accessible":  "a11y-audit",
+		"localize":    "i18n-setup",
+		"deployments": "release-deploy",
+	} {
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+}
+
 // TestPoorMatchesAreWeak covers issue #36: a short typo match and a skill that
 // has fewer than half of the search's words are not strong matches.
 func TestPoorMatchesAreWeak(t *testing.T) {
