@@ -319,7 +319,7 @@ func (a *app) ensureLibrarySkill(s *scope, sourceAddress string) (added bool, er
 		return false, err
 	}
 	repo := a.sourceDir(src)
-	if err := a.git().Pull(repo); err != nil {
+	if err := a.pullLibrary(repo); err != nil {
 		return false, fmt.Errorf("couldn't check whether your skills repo already has %s: %w", librarySkill, err)
 	}
 	if _, exists := source.SkillDir(repo, librarySkill); exists {

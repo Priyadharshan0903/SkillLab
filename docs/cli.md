@@ -443,6 +443,8 @@ Use `-g` for global skills alone or `--all` to include all known projects. Each 
 
 Pulls every skills repo, then syncs your global skills and the current project. `--force` works as it does for `skl sync`.
 
+`skl update` never loses work in your library. If you ran `skl index` here, it puts back the published `index.json` before pulling and rebuilds it afterwards, so your own skill edits stay listed. If a skill changed both here and in the remote, or the pull fails, it stops and leaves your library as it was.
+
 Pass `--all` to include projects recorded in `~/.skilllab/projects.json`. SkillLab remembers a project after you change its configuration or successfully sync it. Run `skl sync` once in older projects to register them. Deleted projects and missing project files are skipped. No disk scan is performed. The command checks all project plans and installation destinations before applying changes. It rejects shared folders across scopes and external project links with `--all`. A later disk failure can still interrupt copying. Review `skl status --all` first, especially before using `--force`.
 
 ### `skl link`
@@ -492,11 +494,22 @@ Copies skill folders into your library. The skill is named by the `name` in its 
 | `--force` | Replace a different skill that has the same name |
 | `--allow-secrets` | Import files even if they look like credentials |
 
-### `skl push`
+### `skl push [name]...`
 
 Pulls, rebuilds `index.json`, then commits and pushes your library.
 
 It commits only `skills/` and `index.json`. If any skill is broken, it stops before committing anything.
+
+Name skills to publish only those, and leave your other edits on this machine:
+
+```sh
+skl push go-code-review            # publish one skill
+skl push go-code-review api-docs   # publish two
+skl push                           # publish everything, as before
+skl push go-code-review --dry-run  # show what would be published
+```
+
+With names, `skl push` checks only the named skills for mistakes and secrets, so a half-finished draft of another skill doesn't block a finished one. The published `index.json` lists only what is published, and `skl push` says which changed skills it left out. To publish a deleted skill's removal, name it too. A name that isn't in your library, or has nothing to publish, stops the push with a message.
 
 If there is nothing to push but you edited an installed copy, global or in the current project, it lists that copy. Edits to an installed copy stay on this machine until you run `skl import --force <folder>`.
 
@@ -504,6 +517,7 @@ If there is nothing to push but you edited an installed copy, global or in the c
 | --- | --- |
 | `-m "message"` | Write the commit message yourself |
 | `--allow-secrets` | Push files even if they look like credentials |
+| `--dry-run` | List what would be published and what would be left out, and change nothing |
 
 ### `skl index [path]`
 
@@ -617,5 +631,7 @@ Start with `skl doctor`. It runs the checks below together and says how to fix e
 | `skl start marker with no end`, `skl end marker with no start` | Someone edited the `skl` note in `CLAUDE.md`. Delete the leftover marker line, then run `skl setup --claude-md` again. |
 | `--hook and --claude-md are for Claude Code`, `--codex-hook is for Codex`, `--cursor-hook is for Cursor` | Turn that agent on with the `skl agents --global` command shown. |
 | `if this repo and the remote have both changed` | Run `git pull --rebase` in the folder shown, fix any conflicts, then `skl push` again. |
+| `changed on this machine and in the skills repo` | `skl update` stopped before changing anything. Follow the steps it shows to keep both edits, or to drop yours. |
+| `couldn't download changes from the skills repo` | Check your network and access to the repo, then run `skl update` again. Nothing was changed. |
 
 If an agent doesn't notice a new skill, start a new session. Codex shows only skill names by default, so ask for the skill by name if it doesn't pick it up.

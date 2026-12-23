@@ -43,6 +43,12 @@ If the project is read-only or installation is denied, respect the restriction. 
 - `skl new <name>` starts a new skill, and `skl import <folder>` copies in an existing one.
 - `skl push` publishes the library to the user's git repo. Run it only when the user asks you to, and show them what changed first.
 
+To write a new skill for the user:
+
+1. Create it with `skl new <name>` and fill in the `SKILL.md` it creates.
+2. Show the user the skill, and what `skl push <name> --dry-run --json` would publish.
+3. Run `skl push <name> --json` only after the user agrees. This publishes that skill alone and leaves the user's other edits on this machine.
+
 ## When skl reports a problem
 
 - If `skl` misbehaves and the cause isn't clear, run `skl doctor --json`. It changes nothing. Tell the user each `problem` and its `fix`, and run a fix only if they agree.

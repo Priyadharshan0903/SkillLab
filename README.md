@@ -68,7 +68,7 @@ To add to your library:
 
 ```sh
 skl new my-skill      # then fill in the SKILL.md it creates
-skl push
+skl push              # or skl push my-skill to publish only that one
 ```
 
 To use your skills in the Claude desktop app, run `skl marketplace init` in your skills repo. It writes the plugin and marketplace files and an icon, then tells you how to add the repo in the app.
