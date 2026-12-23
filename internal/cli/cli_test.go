@@ -355,7 +355,7 @@ func TestEmptySkillsRepo(t *testing.T) {
 	if err := os.Rename(empty, empty+"-gone"); err != nil {
 		t.Fatal(err)
 	}
-	e.fails("git pull failed", "update")
+	e.fails("couldn't download changes", "update")
 }
 
 func (e *env) remote() (bare, clone string) {
