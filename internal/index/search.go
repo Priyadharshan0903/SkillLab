@@ -28,6 +28,7 @@ const (
 	nameField field = iota
 	triggersField
 	tagsField
+	keywordsField
 	descriptionField
 	bodyField
 	fieldCount
@@ -37,8 +38,8 @@ const (
 // Longer fields are adjusted for length, so a long SKILL.md doesn't win just by
 // repeating a word.
 var (
-	fieldWeights    = [fieldCount]float64{10, 6, 4, 3, 1}
-	fieldLengthNorm = [fieldCount]float64{0, 0.3, 0, 0.5, 0.75}
+	fieldWeights    = [fieldCount]float64{10, 6, 4, 3.5, 3, 1}
+	fieldLengthNorm = [fieldCount]float64{0, 0.3, 0, 0.3, 0.5, 0.75}
 )
 
 // rarity is how much a word counts: less when many skills have it. It is a
@@ -108,11 +109,11 @@ type hit struct {
 	score        float64
 }
 
-// Search ranks skills with BM25F over their name, triggers, tags, description
-// and SKILL.md text. Common words are ignored, and words match whole, allowing
-// for plurals and -ing or -ed endings. Aliases such as k8s count, and so do
-// one-letter typos of words that no skill uses. When any result is a strong
-// match, weak ones are left out. An empty result means no skill fits.
+// Search ranks skills with BM25F over their name, triggers, tags, keywords,
+// description and SKILL.md text. Common words are ignored, and words match
+// whole, allowing for plurals and -ing or -ed endings. Aliases such as k8s
+// count, and so do one-letter typos of words that no skill uses. When any result
+// is a strong match, weak ones are left out. An empty result means no skill fits.
 func Search(entries []Entry, query string) []Result {
 	terms := queryTerms(query)
 	docs := make([]document, len(entries))
@@ -252,7 +253,7 @@ func (t term) canBeTypo() bool {
 // checked against distinct words only.
 func newDocument(entry Entry, vocabulary map[string]string) document {
 	doc := document{entry: entry}
-	texts := [fieldCount]string{entry.Name, strings.Join(entry.Triggers, "\n"), strings.Join(entry.Tags, "\n"), entry.Description, entry.Text}
+	texts := [fieldCount]string{entry.Name, strings.Join(entry.Triggers, "\n"), strings.Join(entry.Tags, "\n"), strings.Join(entry.Keywords, "\n"), entry.Description, entry.Text}
 	for f, text := range texts {
 		doc.counts[f] = map[string]int{}
 		eachWord(text, func(word string) {

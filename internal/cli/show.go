@@ -32,11 +32,12 @@ func (a *app) showCmd() *cobra.Command {
 				return err
 			}
 			a.print(map[string]any{
-				"name":    name,
-				"source":  found.Source,
-				"path":    filepath.Join(found.Dir, skill.FileName),
-				"content": loaded.Text,
-				"scripts": append([]string{}, scripts...),
+				"name":     name,
+				"source":   found.Source,
+				"path":     filepath.Join(found.Dir, skill.FileName),
+				"keywords": append([]string{}, loaded.Keywords...),
+				"content":  loaded.Text,
+				"scripts":  append([]string{}, scripts...),
 			}, func() {
 				a.printf("%s", withoutControlCharacters(loaded.Text, '\n', '\t'))
 			})
