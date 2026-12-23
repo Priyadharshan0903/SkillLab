@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // doctorEnv puts one skl on the PATH and points the version check at a local
@@ -276,4 +277,50 @@ func snapshot(t *testing.T, root string) string {
 	}
 	sort.Strings(lines)
 	return strings.Join(lines, "\n")
+}
+
+// TestDoctorReportsTheBackgroundPull covers issue #41: with the skill menus on,
+// doctor says whether the session hook's last background pull worked.
+func TestDoctorReportsTheBackgroundPull(t *testing.T) {
+	e := doctorEnv(t)
+	bare, _ := e.remote()
+	e.ok("push")
+	report, _ := e.doctor("--offline")
+	if strings.Contains(report.String(), "background pull") {
+		t.Errorf("no background pull check while the menus are off:\n%s", report)
+	}
+
+	e.ok("setup", "--menus", "--yes")
+	e.ok("push")
+	report, _ = e.doctor("--offline")
+	if report.find(checkOK, "background pull hasn't run yet") == nil {
+		t.Errorf("before the first pull:\n%s", report)
+	}
+
+	e.ok("hook", "refresh")
+	report, code := e.doctor("--offline")
+	if code != 0 || report.find(checkOK, "background pull works: your library last synced") == nil {
+		t.Errorf("after a good pull:\n%s", report)
+	}
+
+	// The remote goes away, as when a repo moves or the network is down.
+	if err := os.Rename(bare, bare+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	e.setPullState(pullState{Tried: time.Now().Add(-time.Hour), Synced: time.Now().Add(-2 * time.Hour)})
+	if _, code := e.run("hook", "refresh"); code == 0 {
+		t.Fatal("the pull should fail without its remote")
+	}
+	report, code = e.doctor("--offline")
+	c := report.find(checkProblem, "background pull failed")
+	if code == 0 || c == nil || !strings.Contains(c.Name, "it last synced") || !strings.Contains(c.Fix, "skl update") {
+		t.Fatalf("after a failed pull:\n%s", report)
+	}
+	var state pullState
+	if err := json.Unmarshal([]byte(e.read(filepath.Join(e.home, ".skilllab", pullStampFile))), &state); err != nil || state.Error == "" || !strings.Contains(c.Name, state.Error) {
+		t.Errorf("the check should give the recorded error %q (%v): %s", state.Error, err, c.Name)
+	}
+	if out, _ := e.run("doctor", "--offline"); !strings.Contains(out, "[!!] the background pull failed") || !strings.Contains(out, "fix: skl update") {
+		t.Errorf("text output = %q", out)
+	}
 }

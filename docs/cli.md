@@ -539,7 +539,7 @@ $ skl doctor
      add it: skl setup --cursor-hook
 ```
 
-It checks that git is installed and only one `skl` is on your `PATH`, that `~/.skilllab/config.json` and the project's `.skilllab.json` can be read, that each library has no unpublished edits, broken skills, unpushed commits or unfinished merge, and that the installed skills match your library and weren't edited. For each agent that is turned on, it checks the `skilllab` skill and the optional hooks and note from `skl setup`.
+It checks that git is installed and only one `skl` is on your `PATH`, that `~/.skilllab/config.json` and the project's `.skilllab.json` can be read, that each library has no unpublished edits, broken skills, unpushed commits or unfinished merge, and that the installed skills match your library and weren't edited. For each agent that is turned on, it checks the `skilllab` skill and the optional hooks and note from `skl setup`. When the [skill menus](#skill-menus) are on, it says whether the session hook's last background pull worked, and if it failed, gives the error and when the library last synced. That check reads `~/.skilllab/last-pull`, so it works with `--offline` too.
 
 It also asks each library's remote whether it has new changes, and SkillLab's own repo whether a newer `skl` is out. These need the network. If a library can't be reached, that is a problem; the version check is skipped quietly. `--offline` skips both.
 
