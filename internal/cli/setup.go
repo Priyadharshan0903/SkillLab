@@ -29,6 +29,8 @@ type setupOptions struct {
 	dryRun        bool
 	yes           bool
 	sourceAddress string
+	// codexPrompt adds the opt-in prompt hook, which isn't a session hook.
+	codexPrompt bool
 }
 
 type setupCheck struct {
@@ -74,6 +76,7 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().BoolVar(&options.codexHook, "codex-hook", false, "also add a Codex session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.cursorHook, "cursor-hook", false, "also add a Cursor session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.codexPrompt, "codex-prompt-hook", false, "also add a Codex prompt hook that points the agent at a skill when the whole prompt is one of its triggers")
 	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what the hook, --claude-md and --uninstall options would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hooks and the note")
@@ -82,6 +85,8 @@ func (a *app) setupCmd() *cobra.Command {
 	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
+
+	cmd.MarkFlagsMutuallyExclusive("show", "codex-prompt-hook")
 	return cmd
 }
 
@@ -193,7 +198,7 @@ func (a *app) installSetup(options setupOptions) error {
 	if addedToLibrary {
 		a.printf("Added %s to your library. To use it on your other machines, run: skl push\n", librarySkill)
 	}
-	if options.codexHook && confirmed {
+	if (options.codexHook || options.codexPrompt) && confirmed {
 		a.printf("Codex skips a new or changed hook until you trust it. To review it, run /hooks in Codex.\n")
 	}
 	a.printf("Start a new agent session to use it.\n")
@@ -212,13 +217,21 @@ func (a *app) checkSetupAgents(agents []string, options setupOptions) error {
 			return fmt.Errorf("%s is for %s, which isn't turned on; run: skl agents --global %s %s", hook.flag, hook.agentName, hook.agent, strings.Join(agents, " "))
 		}
 	}
+	if options.codexPrompt && !slices.Contains(agents, target.Codex) {
+		return fmt.Errorf("--codex-prompt-hook is for Codex, which isn't turned on; run: skl agents --global %s %s", target.Codex, strings.Join(agents, " "))
+	}
 	return nil
 }
 
 func (a *app) uninstallSetup(options setupOptions) error {
-	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook
+	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook && !options.codexPrompt
 	if removeEverything {
 		options.hook, options.claudeNote = true, true
+		installed, err := a.codexPromptHookInstalled()
+		if err != nil {
+			return err
+		}
+		options.codexPrompt = installed
 		for _, hook := range a.separateHooks(&options) {
 			installed, err := hook.installed()
 			if err != nil {
@@ -346,6 +359,12 @@ func (a *app) showSetup() error {
 		}
 		checks = append(checks, setupCheck{hook.agentName + " session hook (" + hook.flag + ")", installed, hook.path, a.usesAgent(hook.agent)})
 	}
+	promptHook, err := a.codexPromptHookInstalled()
+	if err != nil {
+		return err
+	}
+	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
+	checks = append(checks, setupCheck{"Codex prompt hook (--codex-prompt-hook)", promptHook, codexPath, false})
 	checks = slices.DeleteFunc(checks, func(check setupCheck) bool { return !check.expected && !check.OK })
 	allOK := !slices.ContainsFunc(checks, func(check setupCheck) bool { return !check.OK })
 	a.print(map[string]any{"ok": allOK, "claude_dir": claudeDir, "checks": checks}, func() {
@@ -363,4 +382,9 @@ func (a *app) showSetup() error {
 
 func (a *app) usesAgent(agent string) bool {
 	return slices.Contains(a.machine.Agents, agent)
+}
+
+func (a *app) codexPromptHookInstalled() (bool, error) {
+	content, err := readFileIfExists(filepath.Join(target.CodexDir(a.home), "hooks.json"))
+	return agentcfg.CodexPromptHooks.HasSessionHook(content), err
 }

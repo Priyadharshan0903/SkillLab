@@ -298,6 +298,19 @@ skl setup --uninstall                    # take away the skill, the hooks and th
 
 Prints what the session hook tells the agent, as the JSON that agent expects. `skl setup` adds it with `--hook`, `--codex-hook` or `--cursor-hook`. It describes Claude Code unless you pass `--agent codex` or `--agent cursor`. You don't need to run it yourself, but it is a quick way to see what the agent will read.
 
+### `skl hook prompt`
+
+An opt-in hook for Codex's `UserPromptSubmit`. Add it with `skl setup --codex-prompt-hook`, and run `/hooks` in Codex to trust it.
+
+When your whole prompt is one of a skill's `metadata.triggers`, ignoring case and extra spaces, it tells the agent which skill matched and how to read it with `skl show <name> --source <repo> --json`. The agent decides whether to use it. The hook never installs a skill or runs its scripts.
+
+- It matches whole prompts only: with the trigger `hello skl`, `HELLO  SKL` matches, but `hello`, `hello sklab` and `Explain "hello skl"` don't. A skill that only mentions the phrase in its description doesn't match either.
+- If two skills share the trigger, the hint lists both and asks the agent to check with you, instead of picking one.
+- It reads only each library's `index.json`, never a skill's text, so it stays fast with large libraries. Run `skl index` after adding a trigger, and the next prompt sees it without restarting the session.
+- It works offline, and never logs or sends your prompt. If its input, config or index can't be read, it prints nothing and the conversation carries on.
+
+The session hook still tells the agent about `skl` once at the start, so keep it for general discovery and for agents without a prompt hook. `skl setup --uninstall --codex-prompt-hook` removes the prompt hook and keeps everything else, and `skl uninstall` removes it with the rest.
+
 ### `skl list`
 
 Lists every skill in your library with its description.

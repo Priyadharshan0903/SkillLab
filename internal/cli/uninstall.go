@@ -129,11 +129,21 @@ func (a *app) planFileCleanup(plan *uninstallPlan) error {
 		}
 	}
 	for _, dir := range a.withDefaultFolder(target.CodexDir(a.home), ".codex") {
-		if err := plan.cleanFile(filepath.Join(dir, "hooks.json"), agentcfg.CodexHooks.RemoveSessionHook); err != nil {
+		if err := plan.cleanFile(filepath.Join(dir, "hooks.json"), removeCodexHooks); err != nil {
 			return err
 		}
 	}
 	return plan.cleanFile(filepath.Join(a.home, ".cursor", "hooks.json"), agentcfg.CursorHooks.RemoveSessionHook)
+}
+
+// removeCodexHooks takes out both of skl's Codex hooks: the session hook and
+// the opt-in prompt hook.
+func removeCodexHooks(content []byte) ([]byte, error) {
+	content, err := agentcfg.CodexHooks.RemoveSessionHook(content)
+	if err != nil {
+		return nil, err
+	}
+	return agentcfg.CodexPromptHooks.RemoveSessionHook(content)
 }
 
 func (a *app) withDefaultFolder(current, defaultName string) []string {
