@@ -67,6 +67,10 @@ func inspect(dir string) (state copyState, hash string, err error) {
 		return absent, "", err
 	}
 	if !info.IsDir() {
+		if IsMenuLink(dir) {
+			// An installed copy may take the place of a menu link.
+			return absent, "", nil
+		}
 		return unmanaged, "", nil
 	}
 	var installed marker
@@ -128,6 +132,12 @@ func skillNames(folder *Folder) ([]string, error) {
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
+}
+
+// IsEditedCopy reports whether the action stopped at a copy that was edited after
+// skl installed it.
+func (a Action) IsEditedCopy() bool {
+	return a.Kind == Conflict && a.Reason == reasonEditedOnUpdate
 }
 
 func planSkill(folder *Folder, name string, force bool) (*Action, error) {

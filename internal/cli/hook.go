@@ -46,13 +46,15 @@ func (a *app) hookCmd() *cobra.Command {
 			if a.home == "" {
 				return nil
 			}
+			notes := a.sessionNotes()
+			a.refreshInBackground()
 			encoder := json.NewEncoder(a.out)
 			encoder.SetEscapeHTML(false)
-			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
+			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))+notes))
 		},
 	}
 	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")
-	cmd.AddCommand(session, a.promptHookCmd())
+	cmd.AddCommand(session, a.promptHookCmd(), a.hookRefreshCmd())
 	return cmd
 }
 

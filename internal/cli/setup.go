@@ -31,6 +31,8 @@ type setupOptions struct {
 	sourceAddress string
 	// codexPrompt adds the opt-in prompt hook, which isn't a session hook.
 	codexPrompt bool
+	// menus puts every library skill in the agents' / and $ menus.
+	menus bool
 }
 
 type setupCheck struct {
@@ -53,7 +55,10 @@ func (a *app) setupCmd() *cobra.Command {
 			"--hooks all adds a session hook that tells each agent that is turned on about skl at the\n" +
 			"start of every session. --hooks codex,cursor picks the agents instead. Codex runs its hook\n" +
 			"once you trust it with /hooks. --claude-md also adds a short note to Claude Code's CLAUDE.md.\n" +
-			"--hook, --codex-hook and --cursor-hook add one agent's hook, as before.\n" +
+			"--hook, --codex-hook and --cursor-hook add one agent's hook, as before.\n\n" +
+			"--menus puts every library skill in your agents' menus: /name in Claude Code and Cursor,\n" +
+			"$name in Codex. It adds a link to the skill in your library for each one, and in Claude Code\n" +
+			"keeps each out of the agent's context until you call it. skl update keeps them current.\n" +
 			"Setup shows every change and asks once before writing. Run it again to refresh what it installed.",
 		Example: "  skl setup\n  skl setup --hooks all\n  skl setup --hooks codex,cursor\n  skl setup --hooks all --claude-md --dry-run\n  skl setup --show\n  skl setup --uninstall --hooks all\n  skl setup --uninstall",
 		Args:    cobra.NoArgs,
@@ -76,6 +81,7 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().BoolVar(&options.codexHook, "codex-hook", false, "also add a Codex session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.cursorHook, "cursor-hook", false, "also add a Cursor session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.menus, "menus", false, "also put every library skill in the agents' / and $ menus, without loading it into context")
 	cmd.Flags().BoolVar(&options.codexPrompt, "codex-prompt-hook", false, "also add a Codex prompt hook that points the agent at a skill when the whole prompt is one of its triggers")
 	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what the hook, --claude-md and --uninstall options would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
@@ -87,6 +93,7 @@ func (a *app) setupCmd() *cobra.Command {
 	}
 
 	cmd.MarkFlagsMutuallyExclusive("show", "codex-prompt-hook")
+	cmd.MarkFlagsMutuallyExclusive("show", "menus")
 	return cmd
 }
 
@@ -162,7 +169,14 @@ func (a *app) installSetup(options setupOptions) error {
 	if err != nil {
 		return err
 	}
-	changes := describeEdits(edits)
+	var menuChanges []fileChange
+	var ownedOverrides []string
+	if options.menus {
+		if edits, menuChanges, ownedOverrides, err = a.planMenus(edits); err != nil {
+			return err
+		}
+	}
+	changes := append(describeEdits(edits), menuChanges...)
 	if options.dryRun {
 		a.previewChanges(changes)
 		return nil
@@ -192,8 +206,16 @@ func (a *app) installSetup(options setupOptions) error {
 	if err != nil {
 		return err
 	}
+	if confirmed && options.menus {
+		if err := a.turnOnMenus(ownedOverrides); err != nil {
+			return err
+		}
+	}
 	if err := a.reportWithFiles(written, installed); err != nil || a.json {
 		return err
+	}
+	if confirmed && options.menus {
+		a.printf("Your library skills are in the / and $ menus. skl update keeps them current.\n")
 	}
 	if addedToLibrary {
 		a.printf("Added %s to your library. To use it on your other machines, run: skl push\n", librarySkill)
@@ -224,7 +246,7 @@ func (a *app) checkSetupAgents(agents []string, options setupOptions) error {
 }
 
 func (a *app) uninstallSetup(options setupOptions) error {
-	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook && !options.codexPrompt
+	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook && !options.codexPrompt && !options.menus
 	if removeEverything {
 		options.hook, options.claudeNote = true, true
 		installed, err := a.codexPromptHookInstalled()
@@ -245,7 +267,14 @@ func (a *app) uninstallSetup(options setupOptions) error {
 	if err != nil {
 		return err
 	}
-	changes := describeEdits(edits)
+	var menuChanges []fileChange
+	removeMenus := (removeEverything || options.menus) && a.menusOn()
+	if removeMenus {
+		if edits, menuChanges, err = a.planMenuRemoval(edits); err != nil {
+			return err
+		}
+	}
+	changes := append(describeEdits(edits), menuChanges...)
 	if removeEverything && slices.Contains(s.skills, librarySkill) {
 		changes = append(changes, a.librarySkillRemovals(s.agents)...)
 	}
@@ -271,6 +300,11 @@ func (a *app) uninstallSetup(options setupOptions) error {
 	written, err := writeEdits(edits)
 	if err != nil {
 		return err
+	}
+	if removeMenus {
+		if err := a.turnOffMenus(); err != nil {
+			return err
+		}
 	}
 	if !removeEverything {
 		return a.reportWithFiles(written)
@@ -365,6 +399,7 @@ func (a *app) showSetup() error {
 	}
 	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
 	checks = append(checks, setupCheck{"Codex prompt hook (--codex-prompt-hook)", promptHook, codexPath, false})
+	checks = append(checks, setupCheck{"library skills in the / and $ menus (--menus)", a.menusOn(), a.menusPath(), false})
 	checks = slices.DeleteFunc(checks, func(check setupCheck) bool { return !check.expected && !check.OK })
 	allOK := !slices.ContainsFunc(checks, func(check setupCheck) bool { return !check.OK })
 	a.print(map[string]any{"ok": allOK, "claude_dir": claudeDir, "checks": checks}, func() {

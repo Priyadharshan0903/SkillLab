@@ -149,6 +149,14 @@ skl add --global my-skill
 
 Global skills are set per machine, so run this on each one.
 
+### Get every skill suggested by name
+
+```sh
+skl setup --menus
+```
+
+Start a new agent session and type `/` in Claude Code, or `$` in Codex. See [Skill menus](#skill-menus).
+
 ### Delete a skill from the library
 
 There is no command for this yet. Remove it from the projects that use it, delete its folder from `skills/` in the clone, then run `skl push`. `skl init --repo <url>` prints where the clone is, and is safe to run again.
@@ -252,6 +260,29 @@ Before it writes any of these files, `skl setup` shows the change as a diff and 
 The hooks run the `skl` binary itself, so `brew upgrade skl` refreshes what they say. Run `skl setup --hooks all --claude-md` again after an upgrade to refresh the note; files that are already current are left alone and listed as `unchanged`.
 
 If `settings.json` or `hooks.json` isn't a single plain JSON object (it has comments, text after the object, or is `null`), `skl` leaves it alone and says so. Otherwise it keeps your settings, but sorts the keys and re-indents the file. The first time it changes the file, it saves the original beside it, with `.skl-backup` added to the name and the same file permissions.
+
+#### Skill menus
+
+`skl setup --menus` puts every skill in your library in your agents' menus, without installing a copy of each one:
+
+| Agent | What you type |
+| --- | --- |
+| Claude Code | `/skill-name` |
+| Codex | `$skill-name`, or pick it from `/skills` |
+| Cursor | `/skill-name` |
+
+For each library skill, `skl` adds a link in your global skills folders (`~/.claude/skills` and `~/.agents/skills`) to the skill in the clone in `~/.skilllab`. The agents follow the links, so there is one copy of each skill.
+
+- **It costs no context.** In Claude Code, `skl` sets each linked skill to `"user-invocable-only"` under `skillOverrides` in `settings.json`, so it shows in the `/` menu but stays out of the list Claude sees until you call it. Codex CLI 0.176 and later lists skills by name only. Agents still find other skills by themselves with `skl search`. For a skill that should always be on, use `skl add --global`.
+- **Installed skills win.** A global skill that you add takes the place of its link, and is on in full. The link comes back when you remove the skill. A skill of your own with the same name, or a `skillOverrides` entry you set yourself, is never changed.
+- **It stays current.** A link points at the clone, so `skl update` shows the new version of every skill at once. `skl update`, `skl push` and changes to your global skills add links for new skills and remove them for deleted ones. So does the session hook, which also pulls your library in the background, at most every 10 minutes. A skill you pushed from another machine appears one session later.
+- **It says when it falls behind.** If the background pull fails, for example because you're offline, the next session tells the agent when the library last synced and to have you run `skl update`, which shows the error. A failed pull is tried again after a minute instead of 10. Only agents with the session hook pull in the background, so add hooks with `--hooks all`.
+- **Installed copies wait for you.** The background pull doesn't change skills you installed with `skl add`. When the library has a newer version of one, global or in the current project, the next session names it and the agent suggests `skl update`.
+- **Edits go to the library.** A link opens the skill in your library, so an edit made through it is already in the clone, and `skl push` publishes it.
+
+In Claude Code a personal skill wins over a project skill with the same name, so `/name` runs the library's version even in a project that installed its own copy with `skl add`. To use the project's copy there, ask for it by name.
+
+`skl setup --uninstall --menus` takes the links and the `skillOverrides` entries away and stops the background pull. `skl setup --uninstall` and `skl uninstall` take them away too. `skl` records what it set in `~/.skilllab/menus.json`. For a second Claude account, run `skl setup --menus` with `CLAUDE_CONFIG_DIR` set.
 
 #### Trust the Codex hook
 
@@ -478,6 +509,8 @@ skl push go-code-review --dry-run  # show what would be published
 
 With names, `skl push` checks only the named skills for mistakes and secrets, so a half-finished draft of another skill doesn't block a finished one. The published `index.json` lists only what is published, and `skl push` says which changed skills it left out. To publish a deleted skill's removal, name it too. A name that isn't in your library, or has nothing to publish, stops the push with a message.
 
+If there is nothing to push but you edited an installed copy, global or in the current project, it lists that copy. Edits to an installed copy stay on this machine until you run `skl import --force <folder>`.
+
 | Option | Meaning |
 | --- | --- |
 | `-m "message"` | Write the commit message yourself |
@@ -517,7 +550,7 @@ It also asks each library's remote whether it has new changes, and SkillLab's ow
 Removes everything `skl` added to this machine:
 
 - the session hooks for Claude Code, Codex and Cursor, and the note in `CLAUDE.md`
-- every skill `skl` installed, globally and in every project it knows about
+- every skill `skl` installed, globally and in every project it knows about, the links from `skl setup --menus` and their `skillOverrides` entries
 - the `.skl-backup` files
 - `~/.skilllab`, with the clones of your skills repos
 
@@ -550,7 +583,9 @@ It can't delete its own program, so it ends by showing how to do that.
 | `.skilllab.json` | The skills, agents and skills repos a project uses. Commit it. |
 | `.claude/skills/`, `.agents/skills/` | Installed copies. Git ignores the ones `skl` installed. |
 | `.skilllab-managed` | Marks a copy `skl` installed. `skl` never changes a skill without it. |
+| `~/.skilllab/menus.json` | What `skl setup --menus` added: on when it exists |
 | `~/.skilllab/config.json` | This machine's skills repos and global skills |
+| `~/.skilllab/last-pull` | When the session hook last pulled your library in the background, and why it failed if it did |
 | `~/.skilllab/sources/` | Clones of your skills repos |
 | `settings.json`, `CLAUDE.md` in Claude Code's folder | Changed only by `skl setup --hook` and `--claude-md`, after a yes. The folder is `$CLAUDE_CONFIG_DIR`, or `~/.claude`. |
 | `hooks.json` in Codex's folder | Changed only by `skl setup --codex-hook`, after a yes. The folder is `$CODEX_HOME`, or `~/.codex`. |
