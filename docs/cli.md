@@ -153,6 +153,16 @@ Global skills are set per machine, so run this on each one.
 
 There is no command for this yet. Remove it from the projects that use it, delete its folder from `skills/` in the clone, then run `skl push`. `skl init --repo <url>` prints where the clone is, and is safe to run again.
 
+### Remove skl from a machine
+
+```sh
+skl uninstall --dry-run   # see what would be removed
+skl uninstall             # show the list, ask, then remove it
+brew uninstall skl
+```
+
+Your skills stay on GitHub. To start again later, install `skl` and run `skl init --repo <url>`. See [`skl uninstall`](#skl-uninstall) for what it removes and keeps.
+
 ## Agents
 
 | Agent | Name in `skl` | Project skills | Global skills |
@@ -294,7 +304,19 @@ Lists every skill in your library with its description.
 
 ### `skl search <words>...`
 
-Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`. Lower-ranked matches include common aliases such as k8s and Kubernetes, and single-character typos or swaps in words at least four characters long. Search results omit the body text. Skills matching every word are shown. If there are none, you get those matching any word.
+Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least four characters long that no skill uses.
+
+Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags or description. A weak match only uses them in its `SKILL.md` text, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
+
+```sh
+$ skl search rust
+rust-review  [strong]
+    Review Rust code for ownership, lifetimes and unsafe blocks.
+$ skl search make a flowchart
+No skill fits "make a flowchart". Try other words, or carry on without a skill.
+```
+
+`skl search --json` prints only what an agent needs to choose a skill: `name`, `description`, `triggers` when the skill has some, `agents` when the skill doesn't work with every agent, `source` and `match`. It leaves out `hash`, `path` and `tags`, which `skl list --json` still prints. An empty `skills` list means nothing fits.
 
 ### `skl catalog`
 
@@ -413,6 +435,33 @@ It commits only `skills/` and `index.json`. If any skill is broken, it stops bef
 
 Rebuilds `index.json` without committing. You rarely need it, because `skl push` does this for you.
 
+### `skl uninstall`
+
+Removes everything `skl` added to this machine:
+
+- the session hooks for Claude Code, Codex and Cursor, and the note in `CLAUDE.md`
+- every skill `skl` installed, globally and in every project it knows about
+- the `.skl-backup` files
+- `~/.skilllab`, with the clones of your skills repos
+
+It keeps your own hooks and settings, skills that `skl` didn't install, each project's `.skilllab.json`, and your repo on GitHub. It deletes a settings file or folder only if nothing is left in it.
+
+It shows the full list and asks first. Without a terminal it refuses unless you pass `--yes`. If something exists only on this machine, it lists it and removes nothing. That covers skill changes, commits and stashes that aren't on GitHub, files git ignores, edited installed copies, and your own files in `~/.skilllab`.
+
+| Option | Meaning |
+| --- | --- |
+| `--dry-run` | Show what would be removed, and anything that would stop it. Changes nothing |
+| `--yes`, `-y` | Remove without asking |
+| `--force` | Also delete changes that aren't published |
+
+`skl` can't see everything:
+
+- **A project you moved or renamed.** It is listed as `not found`. Run `skl uninstall` inside that project to remove its copies.
+- **Other Claude or Codex accounts.** It cleans the default folder and the one that `CLAUDE_CONFIG_DIR` or `CODEX_HOME` points to. Run it again with the variable set for each other account.
+- **Changes on GitHub since the last update.** It compares with what this machine last saw there, and doesn't go online. If someone deleted the repo or rewrote its history, your copy here may be the only one.
+
+It can't delete its own program, so it ends by showing how to do that.
+
 ### Several skills repos
 
 `new`, `import`, `push` and `index` need to know which library to use. Pass `--source <repo>`, or run them from inside a skills repo.
@@ -445,6 +494,7 @@ A `.skilllab.json` looks like this:
 
 | Message | What to do |
 | --- | --- |
+| `nothing was removed, because these changes would be lost` | `skl uninstall` found work that is only on this machine. Publish it with `skl push`, copy it somewhere else, or delete it with `skl uninstall --force`. For an edited installed copy, run `skl import --force <path>`, `skl push`, then `skl sync` (`skl sync --global` for a global skill). |
 | `no skills repo is set up yet` | Run `skl init --repo <url>`. |
 | `skill not found` | Run `skl update`, then check the name with `skl list`. |
 | `description is empty` | Fill in `description` in that skill's `SKILL.md`. |
