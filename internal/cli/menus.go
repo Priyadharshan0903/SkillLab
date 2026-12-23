@@ -364,6 +364,8 @@ func (a *app) hookRefreshCmd() *cobra.Command {
 			}
 			var pullErr error
 			if a.claimPull(time.Now()) {
+				// The same pull as skl update, so a rebuilt index.json and local
+				// edits are kept.
 				pullErr = a.pullSources()
 				a.recordPull(time.Now(), pullErr)
 			}

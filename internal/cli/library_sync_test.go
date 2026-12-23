@@ -156,3 +156,47 @@ func TestPushNamesEditedCopies(t *testing.T) {
 		t.Error("push must not publish an installed copy")
 	}
 }
+
+// TestBackgroundPullKeepsARebuiltIndex covers issue #40: the session hook's
+// background pull uses the same pull as skl update, so a library whose
+// index.json was rebuilt on this machine still syncs, and the session reports
+// nothing.
+func TestBackgroundPullKeepsARebuiltIndex(t *testing.T) {
+	e, clone, other := twoMachines(t)
+	e.ok("setup", "--menus", "--yes")
+	e.ok("push")
+	e.git(other, "pull", "--quiet")
+	e.publishFrom(other, "pdf", "Work with PDF files.")
+	e.skill(clone, "go-review", "Review Go changes, edited here.")
+	e.ok("index")
+	if !strings.Contains(e.git(clone, "status", "--porcelain"), "index.json") {
+		t.Fatal("the test needs index.json rebuilt on this machine")
+	}
+
+	e.ok("hook", "refresh")
+
+	if _, err := os.Stat(filepath.Join(clone, "skills", "pdf", "SKILL.md")); err != nil {
+		t.Fatal("the background pull didn't bring in the other machine's skill:", err)
+	}
+	if !strings.Contains(e.read(filepath.Join(clone, "skills", "go-review", "SKILL.md")), "edited here") {
+		t.Fatal("the background pull lost the local edit")
+	}
+	if state := e.loadState(); state.Error != "" {
+		t.Errorf("the background pull recorded an error: %s", state.Error)
+	}
+	if got := e.sessionContext(); strings.Contains(got, "couldn't pull") {
+		t.Errorf("the session should report nothing: %s", got)
+	}
+	if _, err := os.Lstat(filepath.Join(e.home, ".claude", "skills", "pdf")); err != nil {
+		t.Error("the new skill should be in the menus:", err)
+	}
+}
+
+func (e *env) loadState() pullState {
+	e.t.Helper()
+	var state pullState
+	if err := fileio.ReadJSON(filepath.Join(e.home, ".skilllab", pullStampFile), &state); err != nil {
+		e.t.Fatal(err)
+	}
+	return state
+}
