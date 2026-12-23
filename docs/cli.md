@@ -329,6 +329,32 @@ Use `--source <repo>` to select a library. Repeat the preview, write and sync af
 
 A trigger helps the agent choose a skill. The agent still decides whether to search. The example checks the requested phrase and source before installing and skips quoted examples and unrelated greetings.
 
+### `skl marketplace init`
+
+Lets the Claude desktop app use your skills repo as a plugin marketplace. Run it inside your skills repo, or anywhere with `--source`:
+
+```sh
+$ skl marketplace init
+created    .claude-plugin/plugin.json
+created    .claude-plugin/marketplace.json
+created    icon.png
+
+skl push publishes only skills/ and index.json, so publish these files with git:
+  git add .claude-plugin icon.png
+  git commit -m "Add Claude plugin marketplace"
+  git push
+Then in the Claude desktop app, open Explore > Plugins > Add marketplace and enter: you/my-skills
+```
+
+It writes `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`, with the name and owner taken from the repo's git remote, and a default `icon.png`. The icon is drawn by `skl`, and its colour comes from the name, so it is the same every time for the same repo. Files that already exist are skipped. `--force` replaces them after showing the change and asking, or straight away with `--yes`.
+
+| Option | Meaning |
+| --- | --- |
+| `--name`, `--owner` | Set the name or owner yourself, for example when the remote isn't on a host such as GitHub |
+| `--force` | Replace files that already exist, after asking |
+| `--dry-run` | Show what would be written, and change nothing |
+| `--source` | Skills repo to use, if you have several |
+
 ### `skl show <name>`
 
 Reads the full local skill without installing or running anything. Use `--source <repo>` to disambiguate. The JSON result includes the source, file path, content and script names. It works offline and lets a read-only session use instructions without writing project files.
