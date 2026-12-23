@@ -317,9 +317,9 @@ Lists every skill in your library with its description.
 
 ### `skl search <words>...`
 
-Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least five characters long that no skill uses.
+Exact trigger phrases rank first, ignoring case and extra whitespace. Search also checks names, individual trigger words, tags, [keywords](#search-keywords), descriptions and the full local `SKILL.md`, and ranks skills with BM25, so a rare word counts for more than a common one. Words match whole, so `rust` doesn't find "trust", but plurals and endings such as `diagrams` or `releasing` still match. Common words such as `a`, `the`, `how` and `make` are ignored. Common aliases such as k8s and Kubernetes match too, and so do single-character typos or swaps of words at least five characters long that no skill uses.
 
-Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags or description. A weak match only uses them in its `SKILL.md` text, or has fewer than half of your words when no skill has them all, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
+Skills matching every word are shown, and if there are none, you get those matching any word. Each result is labeled `strong` or `weak`. A strong match uses your words in its name, triggers, tags, keywords or description. A weak match only uses them in its `SKILL.md` text, or has fewer than half of your words when no skill has them all, so check that it fits before you add it. When any result is strong, weak ones are left out. When nothing fits, search says so and returns no skills.
 
 ```sh
 $ skl search rust
@@ -329,7 +329,18 @@ $ skl search make a flowchart
 No skill fits "make a flowchart". Try other words, or carry on without a skill.
 ```
 
-`skl search --json` prints only what an agent needs to choose a skill: `name`, `description`, `triggers` when the skill has some, `agents` when the skill doesn't work with every agent, `source` and `match`. It leaves out `hash`, `path` and `tags`, which `skl list --json` still prints. An empty `skills` list means nothing fits.
+`skl search --json` prints only what an agent needs to choose a skill: `name`, `description`, `triggers` when the skill has some, `agents` when the skill doesn't work with every agent, `source` and `match`. It leaves out `hash`, `path`, `tags` and `keywords`, which `skl list --json` still prints. An empty `skills` list means nothing fits.
+
+#### Search keywords
+
+A skill can list other words that people use for it, such as short forms, file types or plain names for the task, so that a search in those words finds it as a strong match:
+
+```yaml
+metadata:
+  keywords: [ppt, slides, deck, talk]
+```
+
+Keywords count a little more than the description and less than tags. They work for that skill only, so add the words your own library needs. `skl` also knows some common short forms, such as k8s for Kubernetes, for every skill. A top-level `keywords:` works too. `skl show --json` lists a skill's keywords.
 
 ### `skl catalog`
 
@@ -450,7 +461,7 @@ Shows which agents get this project's skills. With names, uses exactly those age
 
 ### `skl new <name>`
 
-Creates `skills/<name>/SKILL.md` in your library. Names use lowercase letters, digits and hyphens, such as `go-code-review`.
+Creates `skills/<name>/SKILL.md` in your library. Names use lowercase letters, digits and hyphens, such as `go-code-review`. The file has commented-out places for [keywords](#search-keywords) and triggers.
 
 ### `skl import <folder>...`
 
