@@ -279,7 +279,7 @@ func (a *app) unpublishedLibraryChanges(dataFolder string) ([]string, error) {
 
 func isDataFile(dataFolder, path string) bool {
 	name := filepath.Base(path)
-	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json")
+	isConfig := filepath.Dir(path) == dataFolder && (name == "config.json" || name == "projects.json" || name == gainFile)
 	return isConfig || name == ".DS_Store" || strings.HasPrefix(name, ".skilllab-tmp-")
 }
 
