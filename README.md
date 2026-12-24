@@ -58,6 +58,7 @@ skl status            # compare installed copies with GitHub
 skl status --all      # include other known projects
 skl update --all      # pull once and sync those projects
 skl doctor            # find setup problems and how to fix them
+skl gain              # estimate the context tokens skl saved your agents
 ```
 
 After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
@@ -110,6 +111,10 @@ agents: [claude-code]   # leave out to support every agent
 - `skl import` and `skl push` stop if a file looks like it holds a secret, such as `.env` or a private key.
 - It only uses skills repos you set up with `skl init`, whatever a project's `.skilllab.json` asks for.
 - `skl setup` changes Claude Code's `settings.json` and `CLAUDE.md` only with `--hooks`, `--hook` or `--claude-md`, and the `hooks.json` of Codex or Cursor only with `--hooks`, `--codex-hook` or `--cursor-hook`, after showing the diff and getting a yes. Without a terminal it needs `--yes`, so an agent can't do it quietly. It keeps your original `settings.json` or `hooks.json` with `.skl-backup` added to the name, and leaves a file it can't read safely untouched.
+
+## What skl gain records
+
+To estimate its savings, `skl` keeps a log in `~/.skilllab/gain.jsonl` on your machine. Each agent session start adds a line with the agent's name, how many library skills weren't installed and the size of their names and descriptions, and the size of the session hook's text. Each `skl search`, `list`, `show` or `add` run with `--json` adds the command's name, the size of its output, whether a search found nothing, and for `show` and `add` the skill's name. It never records prompts, search words or skill text, and nothing is sent anywhere. Set `SKL_GAIN=off` to stop recording, and delete the file to clear it. `skl uninstall` removes it. See [`skl gain`](docs/cli.md#skl-gain).
 
 ## Develop
 

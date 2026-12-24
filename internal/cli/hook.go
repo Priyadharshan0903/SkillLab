@@ -46,9 +46,12 @@ func (a *app) hookCmd() *cobra.Command {
 			if a.home == "" {
 				return nil
 			}
-			encoder := json.NewEncoder(a.out)
+			counted := &countingWriter{w: a.out}
+			encoder := json.NewEncoder(counted)
 			encoder.SetEscapeHTML(false)
-			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
+			err := encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
+			a.recordSessionGain(agent, counted.n)
+			return err
 		},
 	}
 	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")

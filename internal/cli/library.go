@@ -116,7 +116,9 @@ func (a *app) searchCmd() *cobra.Command {
 					current = append(current, refreshed)
 				}
 			}
-			a.printSearchResults(index.Search(current, query), query)
+			results := index.Search(current, query)
+			a.gainNoResults = len(results) == 0
+			a.printSearchResults(results, query)
 			return nil
 		},
 	}

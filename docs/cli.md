@@ -512,6 +512,39 @@ It also asks each library's remote whether it has new changes, and SkillLab's ow
 
 `skl doctor` only reads. It never fixes anything, keeps going after a failed check, and works with no library or a broken config. `[!!]` is a problem and `[--]` an optional extra. It exits with 1 only when there is a problem. `--json` gives agents the same list, with each check's `name`, `status` (`ok`, `problem` or `optional`) and `fix`.
 
+### `skl gain`
+
+Estimates how many context tokens `skl` saved your agents, from a log on your machine:
+
+```text
+$ skl gain
+skl token savings since recording started (estimates: about 4 characters a token)
+════════════════════════════════════════════════════════════
+Sessions:        10
+skl commands:    5
+Tokens avoided:  28.7K    skill listings kept out of sessions
+Tokens spent:    14.5K    session hook text and skl output
+Net saved:       14.3K    (49.7% of avoided)
+Efficiency:      ████████████░░░░░░░░░░░░  49.7%
+Searches with no results: 1
+
+By command (tokens spent)
+  Command                   Runs   Tokens    Avg  Impact
+  list                         1    11.4K  11.4K  ██████████
+  hook session                10     1.7K    171  █░░░░░░░░░
+  search                       2     1.0K    508  █░░░░░░░░░
+  add                          1      195    195  █░░░░░░░░░
+  show                         1       99     99  █░░░░░░░░░
+```
+
+- **Avoided:** each time a session starts, the names and descriptions of the library skills that aren't installed for that agent, globally or in the project. Without `skl`, an agent would list them all.
+- **Spent:** the session hook's text, and what `skl search`, `list`, `show` and `add` print with `--json`, which is how agents run them.
+- **Net saved** is avoided minus spent, and can be negative. A `SKILL.md` body loads only when it's used, with or without `skl`, so it isn't counted.
+
+Tokens are counted as about 4 characters each, so every figure is an estimate. `--days 7` counts only the last 7 days, `--by skill` shows which skills agents added or read, and `--json` prints the same figures for scripts. A line of the log that can't be read is skipped and counted.
+
+The log is `~/.skilllab/gain.jsonl`. It holds sizes, counts, agent and command names and skill names, never prompts, search words or skill text, and nothing is sent anywhere. Recording never makes a hook or command fail, and the log drops its older half when it passes 1 MiB. Set `SKL_GAIN=off` to stop recording. `skl uninstall` removes the log.
+
 ### `skl uninstall`
 
 Removes everything `skl` added to this machine:
@@ -552,6 +585,7 @@ It can't delete its own program, so it ends by showing how to do that.
 | `.skilllab-managed` | Marks a copy `skl` installed. `skl` never changes a skill without it. |
 | `~/.skilllab/config.json` | This machine's skills repos and global skills |
 | `~/.skilllab/sources/` | Clones of your skills repos |
+| `~/.skilllab/gain.jsonl` | Sizes and counts for [`skl gain`](#skl-gain). `SKL_GAIN=off` stops it. |
 | `settings.json`, `CLAUDE.md` in Claude Code's folder | Changed only by `skl setup --hook` and `--claude-md`, after a yes. The folder is `$CLAUDE_CONFIG_DIR`, or `~/.claude`. |
 | `hooks.json` in Codex's folder | Changed only by `skl setup --codex-hook`, after a yes. The folder is `$CODEX_HOME`, or `~/.codex`. |
 | `~/.cursor/hooks.json` | Changed only by `skl setup --cursor-hook`, after a yes |
