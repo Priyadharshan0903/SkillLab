@@ -27,6 +27,7 @@ type setupOptions struct {
 	cursorHook    bool
 	qwenHook      bool
 	droidHook     bool
+	kimiHook      bool
 	force         bool
 	dryRun        bool
 	yes           bool
@@ -80,13 +81,14 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&options.cursorHook, "cursor-hook", false, "also add a Cursor session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.qwenHook, "qwen-hook", false, "also add a Qwen Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.droidHook, "droid-hook", false, "also add a Factory Droid session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.kimiHook, "kimi-hook", false, "also add a Kimi Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.codexPrompt, "codex-prompt-hook", false, "also add a Codex prompt hook that points the agent at a skill when the whole prompt is one of its triggers")
 	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what the hook, --claude-md and --uninstall options would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hooks and the note")
 	cmd.Flags().BoolVarP(&options.yes, "yes", "y", false, "make the changes without asking")
 	cmd.Flags().StringVar(&options.sourceAddress, "source", "", "skills repo to use, if you have several")
-	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "qwen-hook", "droid-hook", "yes", "force"} {
+	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "qwen-hook", "droid-hook", "kimi-hook", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
 
@@ -352,7 +354,7 @@ func (a *app) showSetup() error {
 	usesClaude := a.usesAgent(target.ClaudeCode)
 	checks := []setupCheck{
 		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill, usesClaude},
-		{"skilllab skill for Codex, Cursor, Qwen Code and Factory Droid", fileio.Exists(sharedSkill), sharedSkill, a.usesAgent(target.Codex) || a.usesAgent(target.Cursor) || a.usesAgent(target.Qwen) || a.usesAgent(target.Droid)},
+		{"skilllab skill for Codex, Cursor, Qwen Code, Factory Droid and Kimi Code", fileio.Exists(sharedSkill), sharedSkill, a.usesSharedFolder()},
 		{"session hook (--hook)", agentcfg.ClaudeSettings.HasSessionHook(settings), settingsPath, usesClaude},
 		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath, usesClaude},
 	}
@@ -382,6 +384,16 @@ func (a *app) showSetup() error {
 		}
 	})
 	return nil
+}
+
+// usesSharedFolder reports whether an agent that reads ~/.agents/skills is on.
+func (a *app) usesSharedFolder() bool {
+	for _, agent := range []string{target.Codex, target.Cursor, target.Qwen, target.Droid, target.Kimi} {
+		if a.usesAgent(agent) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) usesAgent(agent string) bool {

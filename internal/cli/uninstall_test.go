@@ -53,7 +53,7 @@ func (e *env) sameFiles(before map[string]string) {
 
 func (e *env) installEverything() {
 	e.t.Helper()
-	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--yes")
+	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--kimi-hook", "--yes")
 	e.ok("push")
 	e.ok("add", "--global", "k8s-debug")
 	e.ok("add", "go-review")
@@ -85,6 +85,9 @@ func TestUninstallKeepsWhatIsYours(t *testing.T) {
 	e.write(filepath.Join(e.home, ".codex", "hooks.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
 	e.write(filepath.Join(e.home, ".cursor", "hooks.json"), `{"version":1,"hooks":{"stop":[{"command":"mine"}]}}`)
 	qwenSettings := filepath.Join(e.home, ".qwen", "settings.json")
+	kimiConfig := filepath.Join(e.home, ".kimi-code", "config.toml")
+	kimiOwn := "# my settings\ndefault_model = \"kimi-k2\"\n"
+	e.write(kimiConfig, kimiOwn)
 	e.write(qwenSettings, `{"model":{"name":"qwen3-coder"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
 	e.write(filepath.Join(e.globalClaude, "my-own", "SKILL.md"), "# mine\n")
 	e.write(filepath.Join(e.claude, "project-own", "SKILL.md"), "# mine too\n")
@@ -109,6 +112,9 @@ func TestUninstallKeepsWhatIsYours(t *testing.T) {
 	}
 	if got := e.read(qwenSettings); !strings.Contains(got, "mine") || !strings.Contains(got, "qwen3-coder") || strings.Contains(got, "skl") {
 		t.Errorf("Qwen Code's settings.json should keep only the user's content:\n%s", got)
+	}
+	if got := e.read(kimiConfig); got != kimiOwn {
+		t.Errorf("Kimi Code's config.toml should be the user's own text:\n%q", got)
 	}
 	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
 		t.Error("the backup should be gone")
