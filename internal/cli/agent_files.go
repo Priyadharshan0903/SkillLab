@@ -69,10 +69,12 @@ func (a *app) separateHooks(options *setupOptions) []separateHook {
 	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
 	cursorPath := filepath.Join(a.home, ".cursor", "hooks.json")
 	qwenPath := filepath.Join(target.QwenDir(a.home), "settings.json")
+	droidPath := filepath.Join(a.home, ".factory", "hooks.json")
 	return []separateHook{
 		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
 		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
 		{target.Qwen, "Qwen Code", "--qwen-hook", qwenPath, agentcfg.QwenSettings, &options.qwenHook},
+		{target.Droid, "Factory Droid", "--droid-hook", droidPath, agentcfg.DroidHooks, &options.droidHook},
 	}
 }
 

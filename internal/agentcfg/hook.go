@@ -21,6 +21,9 @@ type HookFile struct {
 	event        string
 	command      string
 	cursorFormat bool
+	// topLevel means the events sit at the top of the file, with no "hooks"
+	// object around them, as in Factory Droid's hooks.json.
+	topLevel bool
 	// signature finds skl's own hook among the user's. Empty means the
 	// session hook's.
 	signature string
@@ -32,6 +35,9 @@ var (
 	CursorHooks    = HookFile{name: "hooks.json", event: "sessionStart", command: quietCommand(hookSignature + " --agent cursor"), cursorFormat: true}
 	// QwenSettings uses the same hooks layout as Claude Code's settings.json.
 	QwenSettings = HookFile{name: "settings.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent qwen")}
+	// DroidHooks is Factory Droid's hooks.json, which lists events at the top
+	// level. Droid prefers it to settings.json for the same event.
+	DroidHooks = HookFile{name: "hooks.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent droid"), topLevel: true}
 	// CodexPromptHooks runs skl hook prompt when the user submits a prompt in
 	// Codex. It is opt-in and separate from the session hook.
 	CodexPromptHooks = HookFile{name: "hooks.json", event: "UserPromptSubmit", command: quietCommand(promptHookSignature + " --agent codex"), signature: promptHookSignature}
@@ -69,7 +75,9 @@ func (f HookFile) SetSessionHook(data []byte) ([]byte, error) {
 		settings["version"] = 1
 	}
 	hooks[f.event] = groups
-	settings["hooks"] = hooks
+	if !f.topLevel {
+		settings["hooks"] = hooks
+	}
 	return fileio.EncodeJSON(settings)
 }
 
@@ -93,7 +101,7 @@ func (f HookFile) RemoveSessionHook(data []byte) ([]byte, error) {
 	} else {
 		delete(hooks, f.event)
 	}
-	if len(hooks) == 0 && !f.cursorFormat {
+	if len(hooks) == 0 && !f.cursorFormat && !f.topLevel {
 		delete(settings, "hooks")
 	}
 	return fileio.EncodeJSON(settings)
@@ -108,8 +116,11 @@ func (f HookFile) readSessionHooks(data []byte) (settings, hooks jsonObject, gro
 	if settings, err = f.decode(data); err != nil {
 		return nil, nil, nil, err
 	}
-	if hooks, err = f.objectField(settings, "hooks"); err != nil {
-		return nil, nil, nil, err
+	hooks = settings
+	if !f.topLevel {
+		if hooks, err = f.objectField(settings, "hooks"); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	if groups, err = f.listField(hooks, f.event); err != nil {
 		return nil, nil, nil, err

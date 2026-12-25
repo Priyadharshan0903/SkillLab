@@ -141,7 +141,7 @@ func (a *app) planFileCleanup(plan *uninstallPlan) error {
 			return err
 		}
 	}
-	return nil
+	return plan.cleanFile(filepath.Join(a.home, ".factory", "hooks.json"), agentcfg.DroidHooks.RemoveSessionHook)
 }
 
 // removeCodexHooks takes out both of skl's Codex hooks: the session hook and

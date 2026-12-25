@@ -16,6 +16,7 @@ const (
 	Codex      = "codex"
 	Cursor     = "cursor"
 	Qwen       = "qwen"
+	Droid      = "droid"
 )
 
 var skillsFolders = map[string]string{
@@ -23,6 +24,7 @@ var skillsFolders = map[string]string{
 	Codex:      ".agents/skills",
 	Cursor:     ".agents/skills",
 	Qwen:       ".agents/skills",
+	Droid:      ".agents/skills",
 }
 
 type WantedSkill struct {

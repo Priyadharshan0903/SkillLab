@@ -53,7 +53,7 @@ func (e *env) sameFiles(before map[string]string) {
 
 func (e *env) installEverything() {
 	e.t.Helper()
-	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--qwen-hook", "--yes")
+	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--yes")
 	e.ok("push")
 	e.ok("add", "--global", "k8s-debug")
 	e.ok("add", "go-review")
@@ -100,7 +100,8 @@ func TestUninstallKeepsWhatIsYours(t *testing.T) {
 	if got := e.read(notes); got != "# My rules\n\nBe brief.\n" {
 		t.Errorf("CLAUDE.md should be the user's own text:\n%q", got)
 	}
-	for _, agent := range []string{".codex", ".cursor"} {
+	e.write(filepath.Join(e.home, ".factory", "hooks.json"), `{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}`)
+	for _, agent := range []string{".codex", ".cursor", ".factory"} {
 		if got := e.read(filepath.Join(e.home, agent, "hooks.json")); !strings.Contains(got, "mine") || strings.Contains(got, "skl") {
 			t.Errorf("%s should keep only the user's hook:\n%s", agent, got)
 		}

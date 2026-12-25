@@ -15,7 +15,7 @@ A skill lives in up to three places:
 
 1. **Your skills repo on GitHub** is the library. It holds every skill.
 2. **A clone in `~/.skilllab`** is this machine's copy of the library.
-3. **A project** has only the skills you added to it, in `.claude/skills` for Claude Code and `.agents/skills` for Codex, Cursor and Qwen Code.
+3. **A project** has only the skills you added to it, in `.claude/skills` for Claude Code and `.agents/skills` for Codex, Cursor, Qwen Code and Factory Droid.
 
 | To go | Use |
 | --- | --- |
@@ -64,6 +64,12 @@ Qwen Code has one as well, with no trust step for hooks in your own settings:
 
 ```sh
 skl setup --qwen-hook
+```
+
+Factory Droid has one too. If Droid asks whether you trust a folder, it runs hooks there once you do:
+
+```sh
+skl setup --droid-hook
 ```
 
 If you use a second Claude account with `CLAUDE_CONFIG_DIR`, run the Claude Code commands again with that variable set.
@@ -177,6 +183,7 @@ Your skills stay on GitHub. To start again later, install `skl` and run `skl ini
 | Codex | `codex` | `.agents/skills` | `~/.agents/skills` |
 | Cursor | `cursor` | `.agents/skills` | `~/.agents/skills` |
 | Qwen Code | `qwen` | `.agents/skills` | `~/.agents/skills` |
+| Factory Droid | `droid` | `.agents/skills` | `~/.agents/skills` |
 
 New projects use all of them unless you choose otherwise:
 
@@ -188,7 +195,7 @@ skl agents --global claude-code codex cursor
 
 `--global` sets the agents for your global skills, and the default for new projects. Projects that already have a `.skilllab.json` keep their own list.
 
-Codex, Cursor and Qwen Code share a folder, so turning on any one of them makes the skills visible to all three. Cursor also reads `.claude/skills`.
+Codex, Cursor, Qwen Code and Factory Droid share a folder, so turning on any one of them makes the skills visible to all of them. Cursor also reads `.claude/skills`.
 
 ## What gets pushed
 
@@ -240,7 +247,7 @@ skl setup --hooks all --dry-run     # preview every change
 skl setup --uninstall --hooks all   # remove the hooks, keep the skill
 ```
 
-`--hooks all` covers the agents that `skl agents --global` shows as on, and shows all the changes in one preview with one question. With `--uninstall`, `all` means every agent that has a hook from `skl`. The agent names are `claude-code`, `codex`, `cursor` and `qwen`. `--hooks` needs a value, so `skl setup --hooks` alone asks for one instead of guessing.
+`--hooks all` covers the agents that `skl agents --global` shows as on, and shows all the changes in one preview with one question. With `--uninstall`, `all` means every agent that has a hook from `skl`. The agent names are `claude-code`, `codex`, `cursor`, `qwen` and `droid`. `--hooks` needs a value, so `skl setup --hooks` alone asks for one instead of guessing.
 
 `--hooks` does what these older options do one agent at a time. They still work:
 
@@ -248,6 +255,7 @@ skl setup --uninstall --hooks all   # remove the hooks, keep the skill
 - `--codex-hook` adds the same kind of `SessionStart` hook to Codex's `hooks.json`. It works on a machine that uses only Codex. [Codex needs your trust](#trust-the-codex-hook) before it runs the hook.
 - `--cursor-hook` adds a `sessionStart` hook to `~/.cursor/hooks.json`. It works on a machine that uses only Cursor.
 - `--qwen-hook` adds a `SessionStart` hook to Qwen Code's `settings.json`, in the same layout as Claude Code's. Qwen Code's folder is `$QWEN_HOME` when that is set, and `~/.qwen` otherwise. Qwen Code runs hooks from your own settings without a trust step; only a project's `.qwen/settings.json` needs one. Check it with `qwen hooks list`.
+- `--droid-hook` adds a `SessionStart` hook to `~/.factory/hooks.json`, which lists events at the top level with no `hooks` object around them. `skl` writes `hooks.json` rather than Droid's `settings.json`, because Droid uses `hooks.json` first when both have the same event. Droid's interactive screen asks you to trust a folder before it runs hooks there; `droid exec` doesn't ask. Check it with `/hooks` in Droid.
 
 `--claude-md` isn't a hook, so `--hooks` doesn't add it:
 
@@ -285,6 +293,7 @@ skl setup --hook --claude-md             # show the diff, ask, then write
 skl setup --codex-hook                   # add the session hook for Codex
 skl setup --cursor-hook                  # add the session hook for Cursor
 skl setup --qwen-hook                    # add the session hook for Qwen Code
+skl setup --droid-hook                   # add the session hook for Factory Droid
 skl setup --show                         # what is installed, and where
 skl setup --uninstall --hook             # take away only Claude Code's hook
 skl setup --uninstall                    # take away the skill, the hooks and the note
@@ -299,6 +308,7 @@ skl setup --uninstall                    # take away the skill, the hooks and th
 | `--codex-hook` | Also add the Codex session hook |
 | `--cursor-hook` | Also add the Cursor session hook |
 | `--qwen-hook` | Also add the Qwen Code session hook |
+| `--droid-hook` | Also add the Factory Droid session hook |
 | `--dry-run` | Show what the hook options, `--claude-md` and `--uninstall` would change, and change nothing |
 | `--show` | Show what setup has installed for the agents that are on, and change nothing |
 | `--uninstall` | Take away what setup added. With a hook option or `--claude-md`, only those |
@@ -306,7 +316,7 @@ skl setup --uninstall                    # take away the skill, the hooks and th
 
 ### `skl hook session`
 
-Prints what the session hook tells the agent, as the JSON that agent expects. `skl setup` adds it with `--hook`, `--codex-hook`, `--cursor-hook` or `--qwen-hook`. It describes Claude Code unless you pass `--agent codex`, `--agent cursor` or `--agent qwen`. You don't need to run it yourself, but it is a quick way to see what the agent will read.
+Prints what the session hook tells the agent, as the JSON that agent expects. `skl setup` adds it with `--hook`, `--codex-hook`, `--cursor-hook`, `--qwen-hook` or `--droid-hook`. It describes Claude Code unless you pass `--agent codex`, `--agent cursor`, `--agent qwen` or `--agent droid`. You don't need to run it yourself, but it is a quick way to see what the agent will read.
 
 ### `skl hook prompt`
 
@@ -526,7 +536,7 @@ It also asks each library's remote whether it has new changes, and SkillLab's ow
 
 Removes everything `skl` added to this machine:
 
-- the session hooks for Claude Code, Codex, Cursor and Qwen Code, and the note in `CLAUDE.md`
+- the session hooks for Claude Code, Codex, Cursor, Qwen Code and Factory Droid, and the note in `CLAUDE.md`
 - every skill `skl` installed, globally and in every project it knows about
 - the `.skl-backup` files
 - `~/.skilllab`, with the clones of your skills repos
@@ -566,6 +576,7 @@ It can't delete its own program, so it ends by showing how to do that.
 | `hooks.json` in Codex's folder | Changed only by `skl setup --codex-hook`, after a yes. The folder is `$CODEX_HOME`, or `~/.codex`. |
 | `~/.cursor/hooks.json` | Changed only by `skl setup --cursor-hook`, after a yes |
 | `settings.json` in Qwen Code's folder | Changed only by `skl setup --qwen-hook`, after a yes. The folder is `$QWEN_HOME`, or `~/.qwen`. |
+| `~/.factory/hooks.json` | Changed only by `skl setup --droid-hook`, after a yes |
 | `settings.json.skl-backup`, `hooks.json.skl-backup` | Your original file, saved once before `skl` first changed it |
 
 A `.skilllab.json` looks like this:
@@ -603,7 +614,7 @@ Start with `skl doctor`. It runs the checks below together and says how to fix e
 | `is not plain JSON`, `holds null`, `more than one JSON value` | Fix the file named (`settings.json` or `hooks.json`) by hand so it holds one JSON object, then run `skl setup` again. `skl` left it untouched. |
 | `is not an object`, `is not a list` | A `hooks` entry in the file named has an unexpected shape. Fix it by hand; `skl` left the file untouched. |
 | `skl start marker with no end`, `skl end marker with no start` | Someone edited the `skl` note in `CLAUDE.md`. Delete the leftover marker line, then run `skl setup --claude-md` again. |
-| `--hook and --claude-md are for Claude Code`, `--codex-hook is for Codex`, `--cursor-hook is for Cursor`, `--qwen-hook is for Qwen Code` | Turn that agent on with the `skl agents --global` command shown. |
+| `--hook and --claude-md are for Claude Code`, `--codex-hook is for Codex`, `--cursor-hook is for Cursor`, `--qwen-hook is for Qwen Code`, `--droid-hook is for Factory Droid` | Turn that agent on with the `skl agents --global` command shown. |
 | `if this repo and the remote have both changed` | Run `git pull --rebase` in the folder shown, fix any conflicts, then `skl push` again. |
 | `changed on this machine and in the skills repo` | `skl update` stopped before changing anything. Follow the steps it shows to keep both edits, or to drop yours. |
 | `couldn't download changes from the skills repo` | Check your network and access to the repo, then run `skl update` again. Nothing was changed. |

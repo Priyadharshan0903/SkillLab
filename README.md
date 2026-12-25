@@ -1,6 +1,6 @@
 # SkillLab
 
-Keep all your agent skills in one git repo, and install only the ones each project needs. Works with Claude Code, Codex, Cursor and Qwen Code.
+Keep all your agent skills in one git repo, and install only the ones each project needs. Works with Claude Code, Codex, Cursor, Qwen Code and Factory Droid.
 
 `skl` is a command-line tool that uses your own `git`. There is no server, and it never stores credentials.
 
@@ -23,6 +23,7 @@ skl push                                        # publishes the skilllab skill t
 | Codex | `--codex-hook`, then run `/hooks` in Codex to review and trust it |
 | Cursor | `--cursor-hook`, which [doesn't reach every Cursor window yet](docs/cli.md#where-the-cursor-hook-works) |
 | Qwen Code | `--qwen-hook` |
+| Factory Droid | `--droid-hook` |
 
 To add the session hook for every agent that `skl agents --global` shows as on, use `skl setup --hooks all --claude-md` instead, or pick agents with `--hooks codex,cursor`.
 
@@ -63,7 +64,7 @@ skl doctor            # find setup problems and how to fix them
 
 After `skl setup`, your agents know they can search your library and add a skill when they need one, so you don't have to do it yourself.
 
-`skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex, Cursor and Qwen Code. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
+`skl add` records the skill in `.skilllab.json` and copies it into `.claude/skills` for Claude Code and `.agents/skills` for Codex, Cursor, Qwen Code and Factory Droid. Commit `.skilllab.json`. The copies ignore themselves in git, so on another machine run `skl sync` to get the same skills.
 
 To add to your library:
 
@@ -110,7 +111,7 @@ agents: [claude-code]   # leave out to support every agent
 - `skl` never runs a skill's scripts. It lists them when it installs a skill, so you can read them first.
 - `skl import` and `skl push` stop if a file looks like it holds a secret, such as `.env` or a private key.
 - It only uses skills repos you set up with `skl init`, whatever a project's `.skilllab.json` asks for.
-- `skl setup` changes Claude Code's `settings.json` and `CLAUDE.md` only with `--hooks`, `--hook` or `--claude-md`, the `hooks.json` of Codex or Cursor only with `--hooks`, `--codex-hook` or `--cursor-hook`, and Qwen Code's `settings.json` only with `--hooks` or `--qwen-hook`, after showing the diff and getting a yes. Without a terminal it needs `--yes`, so an agent can't do it quietly. It keeps your original `settings.json` or `hooks.json` with `.skl-backup` added to the name, and leaves a file it can't read safely untouched.
+- `skl setup` changes Claude Code's `settings.json` and `CLAUDE.md` only with `--hooks`, `--hook` or `--claude-md`, the `hooks.json` of Codex or Cursor only with `--hooks`, `--codex-hook` or `--cursor-hook`, Qwen Code's `settings.json` only with `--hooks` or `--qwen-hook`, and Factory Droid's `hooks.json` only with `--hooks` or `--droid-hook`, after showing the diff and getting a yes. Without a terminal it needs `--yes`, so an agent can't do it quietly. It keeps your original `settings.json` or `hooks.json` with `.skl-backup` added to the name, and leaves a file it can't read safely untouched.
 
 ## Develop
 
