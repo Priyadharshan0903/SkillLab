@@ -15,12 +15,14 @@ const (
 	ClaudeCode = "claude-code"
 	Codex      = "codex"
 	Cursor     = "cursor"
+	Qwen       = "qwen"
 )
 
 var skillsFolders = map[string]string{
 	ClaudeCode: ".claude/skills",
 	Codex:      ".agents/skills",
 	Cursor:     ".agents/skills",
+	Qwen:       ".agents/skills",
 }
 
 type WantedSkill struct {
@@ -49,6 +51,11 @@ func ClaudeDir(home string) string {
 
 func CodexDir(home string) string {
 	return configDir(home, "CODEX_HOME", ".codex")
+}
+
+// QwenDir is Qwen Code's own folder, which holds its settings.json.
+func QwenDir(home string) string {
+	return configDir(home, "QWEN_HOME", ".qwen")
 }
 
 func configDir(home, variable, defaultName string) string {

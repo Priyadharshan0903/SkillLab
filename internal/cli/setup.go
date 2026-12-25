@@ -25,6 +25,7 @@ type setupOptions struct {
 	claudeNote    bool
 	codexHook     bool
 	cursorHook    bool
+	qwenHook      bool
 	force         bool
 	dryRun        bool
 	yes           bool
@@ -76,13 +77,14 @@ func (a *app) setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&options.claudeNote, "claude-md", false, "also add a short note about skl to Claude Code's CLAUDE.md")
 	cmd.Flags().BoolVar(&options.codexHook, "codex-hook", false, "also add a Codex session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.cursorHook, "cursor-hook", false, "also add a Cursor session hook that tells agents about skl")
+	cmd.Flags().BoolVar(&options.qwenHook, "qwen-hook", false, "also add a Qwen Code session hook that tells agents about skl")
 	cmd.Flags().BoolVar(&options.codexPrompt, "codex-prompt-hook", false, "also add a Codex prompt hook that points the agent at a skill when the whole prompt is one of its triggers")
 	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "show what the hook, --claude-md and --uninstall options would change, and change nothing")
 	cmd.Flags().BoolVar(&show, "show", false, "show what setup has installed, and change nothing")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "take away what setup added; alone, it removes the skill, the hooks and the note")
 	cmd.Flags().BoolVarP(&options.yes, "yes", "y", false, "make the changes without asking")
 	cmd.Flags().StringVar(&options.sourceAddress, "source", "", "skills repo to use, if you have several")
-	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "yes", "force"} {
+	for _, other := range []string{"dry-run", "uninstall", "hooks", "hook", "claude-md", "codex-hook", "cursor-hook", "qwen-hook", "yes", "force"} {
 		cmd.MarkFlagsMutuallyExclusive("show", other)
 	}
 
@@ -144,7 +146,7 @@ func (a *app) chooseInstalledHooks(options *setupOptions) error {
 		}
 		*hook.enabled = installed
 	}
-	if !options.hook && !options.codexHook && !options.cursorHook {
+	if !options.hook && !a.anySeparateHook(options) {
 		return errors.New("no agent has a session hook from skl, so there is nothing to remove")
 	}
 	return nil
@@ -224,7 +226,7 @@ func (a *app) checkSetupAgents(agents []string, options setupOptions) error {
 }
 
 func (a *app) uninstallSetup(options setupOptions) error {
-	removeEverything := !options.hook && !options.claudeNote && !options.codexHook && !options.cursorHook && !options.codexPrompt
+	removeEverything := !options.hook && !options.claudeNote && !a.anySeparateHook(&options) && !options.codexPrompt
 	if removeEverything {
 		options.hook, options.claudeNote = true, true
 		installed, err := a.codexPromptHookInstalled()
@@ -348,7 +350,7 @@ func (a *app) showSetup() error {
 	usesClaude := a.usesAgent(target.ClaudeCode)
 	checks := []setupCheck{
 		{"skilllab skill for Claude Code", fileio.Exists(claudeSkill), claudeSkill, usesClaude},
-		{"skilllab skill for Codex and Cursor", fileio.Exists(sharedSkill), sharedSkill, a.usesAgent(target.Codex) || a.usesAgent(target.Cursor)},
+		{"skilllab skill for Codex, Cursor and Qwen Code", fileio.Exists(sharedSkill), sharedSkill, a.usesAgent(target.Codex) || a.usesAgent(target.Cursor) || a.usesAgent(target.Qwen)},
 		{"session hook (--hook)", agentcfg.ClaudeSettings.HasSessionHook(settings), settingsPath, usesClaude},
 		{"CLAUDE.md note (--claude-md)", agentcfg.HasNote(string(note)), notePath, usesClaude},
 	}

@@ -30,6 +30,8 @@ var (
 	ClaudeSettings = HookFile{name: "settings.json", event: "SessionStart", command: quietCommand(hookSignature)}
 	CodexHooks     = HookFile{name: "hooks.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent codex")}
 	CursorHooks    = HookFile{name: "hooks.json", event: "sessionStart", command: quietCommand(hookSignature + " --agent cursor"), cursorFormat: true}
+	// QwenSettings uses the same hooks layout as Claude Code's settings.json.
+	QwenSettings = HookFile{name: "settings.json", event: "SessionStart", command: quietCommand(hookSignature + " --agent qwen")}
 	// CodexPromptHooks runs skl hook prompt when the user submits a prompt in
 	// Codex. It is opt-in and separate from the session hook.
 	CodexPromptHooks = HookFile{name: "hooks.json", event: "UserPromptSubmit", command: quietCommand(promptHookSignature + " --agent codex"), signature: promptHookSignature}
