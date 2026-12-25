@@ -18,16 +18,22 @@ const (
 	Qwen       = "qwen"
 	Droid      = "droid"
 	Kimi       = "kimi"
+	// Antigravity is opt-in: its global skills need a folder of their own.
+	Antigravity = "antigravity"
 )
 
 var skillsFolders = map[string]string{
-	ClaudeCode: ".claude/skills",
-	Codex:      ".agents/skills",
-	Cursor:     ".agents/skills",
-	Qwen:       ".agents/skills",
-	Droid:      ".agents/skills",
-	Kimi:       ".agents/skills",
+	ClaudeCode:  ".claude/skills",
+	Codex:       ".agents/skills",
+	Cursor:      ".agents/skills",
+	Qwen:        ".agents/skills",
+	Droid:       ".agents/skills",
+	Kimi:        ".agents/skills",
+	Antigravity: ".agents/skills",
 }
+
+// optInAgents are known agents that a new machine doesn't turn on by itself.
+var optInAgents = []string{Antigravity}
 
 type WantedSkill struct {
 	Dir    string
@@ -49,6 +55,12 @@ func Agents() []string {
 	return slices.Sorted(maps.Keys(skillsFolders))
 }
 
+// DefaultAgents are the agents a new machine turns on: every known agent
+// except the opt-in ones.
+func DefaultAgents() []string {
+	return slices.DeleteFunc(Agents(), func(agent string) bool { return slices.Contains(optInAgents, agent) })
+}
+
 func ClaudeDir(home string) string {
 	return configDir(home, "CLAUDE_CONFIG_DIR", ".claude")
 }
@@ -60,6 +72,12 @@ func CodexDir(home string) string {
 // QwenDir is Qwen Code's own folder, which holds its settings.json.
 func QwenDir(home string) string {
 	return configDir(home, "QWEN_HOME", ".qwen")
+}
+
+// AntigravityConfigDir is ~/.gemini/config, which the Antigravity app, CLI and
+// IDE all read for global skills and hooks.
+func AntigravityConfigDir(home string) string {
+	return filepath.Join(home, ".gemini", "config")
 }
 
 // KimiDir is Kimi Code CLI's own folder, which holds its config.toml.
@@ -82,6 +100,9 @@ func SkillsPath(root string, global bool, agent string) string {
 	if global && agent == ClaudeCode {
 		return filepath.Join(ClaudeDir(root), "skills")
 	}
+	if global && agent == Antigravity {
+		return filepath.Join(AntigravityConfigDir(root), "skills")
+	}
 	return filepath.Join(root, filepath.FromSlash(skillsFolders[agent]))
 }
 
@@ -93,7 +114,9 @@ func Folders(root string, global bool, enabledAgents []string, skills map[string
 	}
 	folderByPath := map[string]*Folder{}
 	var folders []*Folder
-	for _, agent := range Agents() {
+	// Opt-in agents come last, so turning one on doesn't reorder the folders
+	// of the agents before it.
+	for _, agent := range append(DefaultAgents(), optInAgents...) {
 		path := resolveExistingLinks(SkillsPath(root, global, agent))
 		folder := folderByPath[path]
 		if folder == nil {

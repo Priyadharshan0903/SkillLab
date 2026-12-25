@@ -205,7 +205,7 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
-	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") || !strings.Contains(out, "[--] Qwen Code session hook") || !strings.Contains(out, "[--] Factory Droid session hook") || !strings.Contains(out, "[--] Kimi Code session hook") {
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") || !strings.Contains(out, "[--] Qwen Code session hook") || !strings.Contains(out, "[--] Factory Droid session hook") || !strings.Contains(out, "[--] Kimi Code session hook") || strings.Contains(out, "Antigravity") {
 		t.Errorf("show should report each missing hook separately:\n%s", out)
 	}
 	e.ok("setup", "--codex-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--kimi-hook", "--yes")
@@ -904,5 +904,70 @@ func TestSetupKimiHookFollowsKimiCodeHome(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.home, ".kimi-code")); err == nil {
 		t.Error("nothing should be written to ~/.kimi-code when KIMI_CODE_HOME is set")
+	}
+}
+
+func TestAntigravityIsOptIn(t *testing.T) {
+	e := newEnv(t)
+	if out := e.ok("agents", "--global"); !strings.Contains(out, "antigravity  off") || !strings.Contains(out, "qwen         on") {
+		t.Errorf("a new machine should leave only Antigravity off:\n%s", out)
+	}
+	e.remote()
+	e.ok("agents", "--global", "antigravity")
+	e.ok("add", "--global", "k8s-debug")
+	e.installed(filepath.Join(e.home, ".gemini", "config", "skills"), "k8s-debug")
+	e.ok("add", "go-review")
+	e.installed(filepath.Join(e.project, ".agents", "skills"), "go-review")
+}
+
+func TestSetupAntigravityHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.fails("skl agents --global antigravity", "setup", "--antigravity-hook", "--yes")
+	e.ok("agents", "--global", "antigravity")
+	hooks := filepath.Join(e.home, ".gemini", "config", "hooks.json")
+	original := `{"my-linter":{"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./lint.sh"}]}]}}`
+	e.write(hooks, original)
+
+	if out := e.ok("setup", "--antigravity-hook", "--dry-run"); !strings.Contains(out, "would be updated") || !strings.Contains(out, "skl hook session --agent antigravity") || e.read(hooks) != original {
+		t.Errorf("the dry run should only show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--antigravity-hook")
+	e.ok("setup", "--antigravity-hook", "--yes")
+	added := e.read(hooks)
+	if !strings.Contains(added, "./lint.sh") || !strings.Contains(added, `"skilllab": {`) || e.read(hooks+".skl-backup") != original {
+		t.Errorf("skl's named hook should join the user's, and the original be backed up:\n%s", added)
+	}
+	e.installed(filepath.Join(e.home, ".gemini", "config", "skills"), "skilllab")
+	if _, err := os.Stat(filepath.Join(e.home, ".agents")); err == nil {
+		t.Error("an Antigravity-only setup should not write ~/.agents")
+	}
+	if out := e.ok("setup", "--antigravity-hook"); !strings.Contains(out, "unchanged") || e.read(hooks) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on an Antigravity-only machine: %v, %v", res, err)
+	}
+	e.ok("setup", "--uninstall", "--yes")
+	if got := e.read(hooks); strings.Contains(got, "skilllab") || !strings.Contains(got, "./lint.sh") {
+		t.Errorf("uninstall should remove only skl's hook:\n%s", got)
+	}
+	e.write(hooks, `{"skilllab":{"SessionStart":[{"type":"command","command":"./mine.sh"}]}}`)
+	e.fails("that skl didn't add", "setup", "--antigravity-hook", "--yes")
+}
+
+func TestHookSessionForAntigravity(t *testing.T) {
+	e := newEnv(t)
+	var res struct {
+		InjectSteps []struct {
+			SystemMessage struct{ SystemMessage string }
+		}
+	}
+	if err := json.Unmarshal([]byte(e.ok("hook", "session", "--agent", "antigravity")), &res); err != nil || len(res.InjectSteps) != 1 {
+		t.Fatalf("Antigravity reads injectSteps: %+v, %v", res, err)
+	}
+	if context := res.InjectSteps[0].SystemMessage.SystemMessage; !strings.Contains(context, "skl search") || !strings.Contains(context, filepath.Join(e.home, ".gemini", "config", "skills")) {
+		t.Errorf("the hook should describe skl and name Antigravity's global folder: %s", context)
 	}
 }

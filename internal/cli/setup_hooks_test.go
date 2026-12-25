@@ -16,6 +16,7 @@ func hookFiles(e *env) map[string]string {
 		"qwen":        filepath.Join(e.home, ".qwen", "settings.json"),
 		"droid":       filepath.Join(e.home, ".factory", "hooks.json"),
 		"kimi":        filepath.Join(e.home, ".kimi-code", "config.toml"),
+		"antigravity": filepath.Join(e.home, ".gemini", "config", "hooks.json"),
 	}
 }
 
@@ -32,7 +33,7 @@ func (e *env) shortPathForTest(path string) string {
 func TestSetupHooksForEveryAgent(t *testing.T) {
 	e := newEnv(t)
 	e.remote()
-	e.ok("agents", "--global", "claude-code", "codex", "cursor", "qwen", "droid", "kimi")
+	e.ok("agents", "--global", "claude-code", "codex", "cursor", "qwen", "droid", "kimi", "antigravity")
 	files := hookFiles(e)
 
 	out := e.ok("setup", "--hooks", "all", "--dry-run")
@@ -90,7 +91,7 @@ func TestSetupHooksOnlyAgentsTurnedOn(t *testing.T) {
 	e.ok("agents", "--global", "codex")
 	files := hookFiles(e)
 	e.ok("setup", "--hooks", "all", "--yes")
-	if !hasSklHook(files["codex"]) || hasSklHook(files["claude-code"]) || hasSklHook(files["cursor"]) || hasSklHook(files["qwen"]) || hasSklHook(files["droid"]) || hasSklHook(files["kimi"]) {
+	if !hasSklHook(files["codex"]) || hasSklHook(files["claude-code"]) || hasSklHook(files["cursor"]) || hasSklHook(files["qwen"]) || hasSklHook(files["droid"]) || hasSklHook(files["kimi"]) || hasSklHook(files["antigravity"]) {
 		t.Error("--hooks all should cover only the agents that are turned on")
 	}
 }

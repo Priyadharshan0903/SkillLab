@@ -175,12 +175,12 @@ func (d *doctor) loadEnvironment() bool {
 		return false
 	}
 	configPath := filepath.Join(d.home, ".skilllab", "config.json")
-	d.machine, err = config.LoadMachine(d.home, target.Agents())
+	d.machine, err = config.LoadMachine(d.home, target.DefaultAgents())
 	if err != nil {
 		d.problem(fmt.Sprintf("fix %s by hand, or move it aside and run skl init --repo <url> again", d.shortPath(configPath)),
 			"%s can't be read: %v", d.shortPath(configPath), err)
 		// Keep checking the agents as if none had been chosen yet.
-		d.machine = &config.Machine{Agents: target.Agents()}
+		d.machine = &config.Machine{Agents: target.DefaultAgents()}
 		return true
 	}
 	d.ok("%s can be read", d.shortPath(configPath))
