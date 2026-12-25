@@ -73,7 +73,7 @@ func (a *app) promptHint(input io.Reader) string {
 	if prompt == "" || a.home == "" {
 		return ""
 	}
-	machine, err := config.LoadMachine(a.home, target.Agents())
+	machine, err := config.LoadMachine(a.home, target.DefaultAgents())
 	if err != nil {
 		return ""
 	}

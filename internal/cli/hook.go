@@ -21,8 +21,11 @@ const sessionInstructions = "skl is installed. The user keeps their agent skills
 	"Do not run 'skl push', 'skl init' or any --force flag unless the user asks."
 
 func sessionHookOutput(agent, context string) any {
-	if agent == target.Cursor {
+	switch agent {
+	case target.Cursor:
 		return map[string]string{"additional_context": context}
+	case target.Antigravity:
+		return map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]string{"systemMessage": context}}}}
 	}
 	return map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": context}}
 }

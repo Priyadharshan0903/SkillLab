@@ -71,12 +71,14 @@ func (a *app) separateHooks(options *setupOptions) []separateHook {
 	qwenPath := filepath.Join(target.QwenDir(a.home), "settings.json")
 	droidPath := filepath.Join(a.home, ".factory", "hooks.json")
 	kimiPath := filepath.Join(target.KimiDir(a.home), "config.toml")
+	antigravityPath := filepath.Join(target.AntigravityConfigDir(a.home), "hooks.json")
 	return []separateHook{
 		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
 		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
 		{target.Qwen, "Qwen Code", "--qwen-hook", qwenPath, agentcfg.QwenSettings, &options.qwenHook},
 		{target.Droid, "Factory Droid", "--droid-hook", droidPath, agentcfg.DroidHooks, &options.droidHook},
 		{target.Kimi, "Kimi Code", "--kimi-hook", kimiPath, agentcfg.KimiConfig, &options.kimiHook},
+		{target.Antigravity, "Antigravity", "--antigravity-hook", antigravityPath, agentcfg.AntigravityHooks, &options.antigravityHook},
 	}
 }
 

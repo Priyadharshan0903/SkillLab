@@ -22,6 +22,8 @@ import (
 const actionRemoved = "removed"
 
 type uninstallPlan struct {
+	// home is where removeEmptyFolders stops.
+	home            string
 	edits           []fileEdit
 	emptiedFiles    []string
 	backups         []string
@@ -101,7 +103,7 @@ func (a *app) uninstall(dryRun, yes, force bool) error {
 }
 
 func (a *app) planUninstall() (*uninstallPlan, error) {
-	plan := &uninstallPlan{}
+	plan := &uninstallPlan{home: a.home}
 	if err := a.planFileCleanup(plan); err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func (a *app) planFileCleanup(plan *uninstallPlan) error {
 			return err
 		}
 	}
-	return nil
+	return plan.cleanFile(filepath.Join(target.AntigravityConfigDir(a.home), "hooks.json"), agentcfg.AntigravityHooks.RemoveSessionHook)
 }
 
 // removeCodexHooks takes out both of skl's Codex hooks: the session hook and
@@ -325,14 +327,13 @@ func (p *uninstallPlan) apply() error {
 		return err
 	}
 	for _, folder := range usedFolders {
-		removeIfEmpty(folder)
-		removeIfEmpty(filepath.Dir(folder))
+		p.removeEmptyFolders(folder)
 	}
 	for _, path := range slices.Concat(p.emptiedFiles, p.backups) {
 		if err := os.Remove(path); err != nil {
 			return err
 		}
-		removeIfEmpty(filepath.Dir(path))
+		p.removeEmptyFolders(filepath.Dir(path))
 	}
 	if p.dataFolder == "" {
 		return nil
@@ -350,6 +351,22 @@ func (p *uninstallPlan) usedSkillsFolders() []string {
 			return filepath.Dir(installed.Path) == resolved
 		})
 	})
+}
+
+// removeEmptyFolders removes folder and up to two parents that are left
+// empty, such as ~/.gemini/config/skills, ~/.gemini/config and ~/.gemini. It
+// stops at the first folder that still holds something, and never removes home.
+func (p *uninstallPlan) removeEmptyFolders(folder string) {
+	for range 3 {
+		if p.home == "" || folder == p.home || !strings.HasPrefix(folder, p.home+string(filepath.Separator)) {
+			return
+		}
+		removeIfEmpty(folder)
+		if isFolderNotLink(folder) {
+			return
+		}
+		folder = filepath.Dir(folder)
+	}
 }
 
 func removeIfEmpty(folder string) {

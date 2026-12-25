@@ -73,7 +73,7 @@ func (a *app) loadEnvironment() (err error) {
 	if err := a.findFolders(); err != nil {
 		return err
 	}
-	a.machine, err = config.LoadMachine(a.home, target.Agents())
+	a.machine, err = config.LoadMachine(a.home, target.DefaultAgents())
 	return err
 }
 
