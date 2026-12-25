@@ -17,6 +17,7 @@ const (
 	Cursor     = "cursor"
 	Qwen       = "qwen"
 	Droid      = "droid"
+	Kimi       = "kimi"
 )
 
 var skillsFolders = map[string]string{
@@ -25,6 +26,7 @@ var skillsFolders = map[string]string{
 	Cursor:     ".agents/skills",
 	Qwen:       ".agents/skills",
 	Droid:      ".agents/skills",
+	Kimi:       ".agents/skills",
 }
 
 type WantedSkill struct {
@@ -58,6 +60,11 @@ func CodexDir(home string) string {
 // QwenDir is Qwen Code's own folder, which holds its settings.json.
 func QwenDir(home string) string {
 	return configDir(home, "QWEN_HOME", ".qwen")
+}
+
+// KimiDir is Kimi Code CLI's own folder, which holds its config.toml.
+func KimiDir(home string) string {
+	return configDir(home, "KIMI_CODE_HOME", ".kimi-code")
 }
 
 func configDir(home, variable, defaultName string) string {

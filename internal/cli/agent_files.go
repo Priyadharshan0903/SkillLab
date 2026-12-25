@@ -61,7 +61,7 @@ type separateHook struct {
 	agentName string
 	flag      string
 	path      string
-	file      agentcfg.HookFile
+	file      agentcfg.SessionHookFile
 	enabled   *bool
 }
 
@@ -70,11 +70,13 @@ func (a *app) separateHooks(options *setupOptions) []separateHook {
 	cursorPath := filepath.Join(a.home, ".cursor", "hooks.json")
 	qwenPath := filepath.Join(target.QwenDir(a.home), "settings.json")
 	droidPath := filepath.Join(a.home, ".factory", "hooks.json")
+	kimiPath := filepath.Join(target.KimiDir(a.home), "config.toml")
 	return []separateHook{
 		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
 		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
 		{target.Qwen, "Qwen Code", "--qwen-hook", qwenPath, agentcfg.QwenSettings, &options.qwenHook},
 		{target.Droid, "Factory Droid", "--droid-hook", droidPath, agentcfg.DroidHooks, &options.droidHook},
+		{target.Kimi, "Kimi Code", "--kimi-hook", kimiPath, agentcfg.KimiConfig, &options.kimiHook},
 	}
 }
 
@@ -139,7 +141,7 @@ func removeNote(text []byte) ([]byte, error) {
 	return []byte(updated), err
 }
 
-func planHookEdit(path string, file agentcfg.HookFile, uninstall bool) (fileEdit, error) {
+func planHookEdit(path string, file agentcfg.SessionHookFile, uninstall bool) (fileEdit, error) {
 	if uninstall {
 		return planEdit(path, file.RemoveSessionHook)
 	}

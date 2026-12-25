@@ -205,12 +205,12 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
-	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") || !strings.Contains(out, "[--] Qwen Code session hook") || !strings.Contains(out, "[--] Factory Droid session hook") {
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") || !strings.Contains(out, "[--] Qwen Code session hook") || !strings.Contains(out, "[--] Factory Droid session hook") || !strings.Contains(out, "[--] Kimi Code session hook") {
 		t.Errorf("show should report each missing hook separately:\n%s", out)
 	}
-	e.ok("setup", "--codex-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--yes")
+	e.ok("setup", "--codex-hook", "--cursor-hook", "--qwen-hook", "--droid-hook", "--kimi-hook", "--yes")
 	out := e.ok("setup", "--show")
-	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 8 {
+	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 9 {
 		t.Errorf("show after a full setup:\n%s", out)
 	}
 	var res struct {
@@ -579,7 +579,7 @@ func TestSetupShowChecksOnlyAgentsTurnedOn(t *testing.T) {
 	}
 	e.ok("agents", "--global", "cursor")
 	e.ok("setup", "--cursor-hook", "--yes")
-	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex, Cursor, Qwen Code and Factory Droid") || !strings.Contains(text, "[ok] session hook") || !ok {
+	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex, Cursor, Qwen Code, Factory Droid and Kimi Code") || !strings.Contains(text, "[ok] session hook") || !ok {
 		t.Errorf("show should list Cursor's skill and the hook that is still installed (got %v):\n%s", ok, text)
 	}
 }
@@ -855,5 +855,54 @@ func TestHookSessionForDroid(t *testing.T) {
 	out := e.ok("hook", "session", "--agent", "droid")
 	if !strings.Contains(out, `"hookEventName":"SessionStart"`) || !strings.Contains(out, filepath.Join(e.home, ".agents", "skills")) {
 		t.Errorf("Droid reads the same JSON as Claude Code, and the warning should name ~/.agents/skills:\n%s", out)
+	}
+}
+
+func TestSetupKimiHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.fails("skl agents --global kimi codex", "setup", "--kimi-hook", "--yes")
+	e.ok("agents", "--global", "kimi")
+	config := filepath.Join(e.home, ".kimi-code", "config.toml")
+	original := "# my settings\ndefault_model = \"kimi-k2\"\n"
+	e.write(config, original)
+
+	if out := e.ok("setup", "--kimi-hook", "--dry-run"); !strings.Contains(out, "would be updated") || !strings.Contains(out, "skl hook session --agent kimi") || e.read(config) != original {
+		t.Errorf("the dry run should only show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--kimi-hook")
+	e.ok("setup", "--kimi-hook", "--yes")
+	added := e.read(config)
+	if !strings.HasPrefix(added, original) || !strings.Contains(added, "skl hook session --agent kimi") || e.read(config+".skl-backup") != original {
+		t.Errorf("the hook should follow the user's text, and the original be backed up:\n%s", added)
+	}
+	e.installed(filepath.Join(e.home, ".agents", "skills"), "skilllab")
+	if out := e.ok("setup", "--kimi-hook"); !strings.Contains(out, "unchanged") || e.read(config) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Kimi-only machine: %v, %v", res, err)
+	}
+	e.ok("setup", "--uninstall", "--yes")
+	if got := e.read(config); got != original {
+		t.Errorf("uninstall should leave only the user's text:\n%q", got)
+	}
+	e.write(config, "hooks = []\n")
+	e.fails("rather than [[hooks]]", "setup", "--kimi-hook", "--yes")
+}
+
+func TestSetupKimiHookFollowsKimiCodeHome(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	second := filepath.Join(e.home, "kimi-work")
+	t.Setenv("KIMI_CODE_HOME", second)
+	e.ok("setup", "--kimi-hook", "--yes")
+	if !strings.Contains(e.read(filepath.Join(second, "config.toml")), "skl hook session --agent kimi") {
+		t.Error("the hook should be in KIMI_CODE_HOME")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".kimi-code")); err == nil {
+		t.Error("nothing should be written to ~/.kimi-code when KIMI_CODE_HOME is set")
 	}
 }

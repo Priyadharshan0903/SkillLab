@@ -141,7 +141,15 @@ func (a *app) planFileCleanup(plan *uninstallPlan) error {
 			return err
 		}
 	}
-	return plan.cleanFile(filepath.Join(a.home, ".factory", "hooks.json"), agentcfg.DroidHooks.RemoveSessionHook)
+	if err := plan.cleanFile(filepath.Join(a.home, ".factory", "hooks.json"), agentcfg.DroidHooks.RemoveSessionHook); err != nil {
+		return err
+	}
+	for _, dir := range a.withDefaultFolder(target.KimiDir(a.home), ".kimi-code") {
+		if err := plan.cleanFile(filepath.Join(dir, "config.toml"), agentcfg.KimiConfig.RemoveSessionHook); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // removeCodexHooks takes out both of skl's Codex hooks: the session hook and
