@@ -68,10 +68,23 @@ type separateHook struct {
 func (a *app) separateHooks(options *setupOptions) []separateHook {
 	codexPath := filepath.Join(target.CodexDir(a.home), "hooks.json")
 	cursorPath := filepath.Join(a.home, ".cursor", "hooks.json")
+	qwenPath := filepath.Join(target.QwenDir(a.home), "settings.json")
 	return []separateHook{
 		{target.Codex, "Codex", "--codex-hook", codexPath, agentcfg.CodexHooks, &options.codexHook},
 		{target.Cursor, "Cursor", "--cursor-hook", cursorPath, agentcfg.CursorHooks, &options.cursorHook},
+		{target.Qwen, "Qwen Code", "--qwen-hook", qwenPath, agentcfg.QwenSettings, &options.qwenHook},
 	}
+}
+
+// anySeparateHook reports whether an option asks for a hook other than
+// Claude Code's.
+func (a *app) anySeparateHook(options *setupOptions) bool {
+	for _, hook := range a.separateHooks(options) {
+		if *hook.enabled {
+			return true
+		}
+	}
+	return false
 }
 
 func (h separateHook) installed() (bool, error) {

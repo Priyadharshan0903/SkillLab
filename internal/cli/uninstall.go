@@ -133,7 +133,15 @@ func (a *app) planFileCleanup(plan *uninstallPlan) error {
 			return err
 		}
 	}
-	return plan.cleanFile(filepath.Join(a.home, ".cursor", "hooks.json"), agentcfg.CursorHooks.RemoveSessionHook)
+	if err := plan.cleanFile(filepath.Join(a.home, ".cursor", "hooks.json"), agentcfg.CursorHooks.RemoveSessionHook); err != nil {
+		return err
+	}
+	for _, dir := range a.withDefaultFolder(target.QwenDir(a.home), ".qwen") {
+		if err := plan.cleanFile(filepath.Join(dir, "settings.json"), agentcfg.QwenSettings.RemoveSessionHook); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // removeCodexHooks takes out both of skl's Codex hooks: the session hook and

@@ -53,7 +53,7 @@ func (e *env) sameFiles(before map[string]string) {
 
 func (e *env) installEverything() {
 	e.t.Helper()
-	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--yes")
+	e.ok("setup", "--hook", "--claude-md", "--codex-hook", "--codex-prompt-hook", "--cursor-hook", "--qwen-hook", "--yes")
 	e.ok("push")
 	e.ok("add", "--global", "k8s-debug")
 	e.ok("add", "go-review")
@@ -84,6 +84,8 @@ func TestUninstallKeepsWhatIsYours(t *testing.T) {
 	settings, notes := claudeFiles(e)
 	e.write(filepath.Join(e.home, ".codex", "hooks.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
 	e.write(filepath.Join(e.home, ".cursor", "hooks.json"), `{"version":1,"hooks":{"stop":[{"command":"mine"}]}}`)
+	qwenSettings := filepath.Join(e.home, ".qwen", "settings.json")
+	e.write(qwenSettings, `{"model":{"name":"qwen3-coder"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
 	e.write(filepath.Join(e.globalClaude, "my-own", "SKILL.md"), "# mine\n")
 	e.write(filepath.Join(e.claude, "project-own", "SKILL.md"), "# mine too\n")
 	e.remote()
@@ -103,6 +105,9 @@ func TestUninstallKeepsWhatIsYours(t *testing.T) {
 			t.Errorf("%s should keep only the user's hook:\n%s", agent, got)
 		}
 		e.installed(filepath.Join(e.home, agent), "hooks.json")
+	}
+	if got := e.read(qwenSettings); !strings.Contains(got, "mine") || !strings.Contains(got, "qwen3-coder") || strings.Contains(got, "skl") {
+		t.Errorf("Qwen Code's settings.json should keep only the user's content:\n%s", got)
 	}
 	if _, err := os.Stat(settings + ".skl-backup"); err == nil {
 		t.Error("the backup should be gone")

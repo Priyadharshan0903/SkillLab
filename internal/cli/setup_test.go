@@ -205,12 +205,12 @@ func TestSetupShow(t *testing.T) {
 
 	e.remote()
 	e.ok("setup", "--hook", "--claude-md", "--yes")
-	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") {
-		t.Errorf("show should report the missing Codex and Cursor hooks separately:\n%s", out)
+	if out := e.ok("setup", "--show"); strings.Count(out, "[ok]") != 4 || !strings.Contains(out, "[--] Codex session hook") || !strings.Contains(out, "[--] Cursor session hook") || !strings.Contains(out, "[--] Qwen Code session hook") {
+		t.Errorf("show should report the missing Codex, Cursor and Qwen Code hooks separately:\n%s", out)
 	}
-	e.ok("setup", "--codex-hook", "--cursor-hook", "--yes")
+	e.ok("setup", "--codex-hook", "--cursor-hook", "--qwen-hook", "--yes")
 	out := e.ok("setup", "--show")
-	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 6 {
+	if strings.Contains(out, "[--]") || strings.Count(out, "[ok]") != 7 {
 		t.Errorf("show after a full setup:\n%s", out)
 	}
 	var res struct {
@@ -579,7 +579,7 @@ func TestSetupShowChecksOnlyAgentsTurnedOn(t *testing.T) {
 	}
 	e.ok("agents", "--global", "cursor")
 	e.ok("setup", "--cursor-hook", "--yes")
-	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex and Cursor") || !strings.Contains(text, "[ok] session hook") || !ok {
+	if text, ok := show(); !strings.Contains(text, "[ok] skilllab skill for Codex, Cursor and Qwen Code") || !strings.Contains(text, "[ok] session hook") || !ok {
 		t.Errorf("show should list Cursor's skill and the hook that is still installed (got %v):\n%s", ok, text)
 	}
 }
@@ -734,5 +734,81 @@ func TestHookSessionForCursor(t *testing.T) {
 	}
 	if context := res["additional_context"]; !strings.Contains(context, "skl search") || !strings.Contains(context, filepath.Join(e.home, ".agents", "skills")) {
 		t.Errorf("the hook should describe skl and warn about the missing skill: %s", context)
+	}
+}
+
+func TestSetupQwenHook(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	e.ok("agents", "--global", "codex")
+	e.fails("skl agents --global qwen codex", "setup", "--qwen-hook", "--yes")
+	e.ok("agents", "--global", "qwen")
+	settings := filepath.Join(e.home, ".qwen", "settings.json")
+	original := `{"model":{"name":"qwen3-coder"},"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"keep me","timeout":5}]}]}}`
+	e.write(settings, original)
+
+	if out := e.ok("setup", "--qwen-hook", "--dry-run"); !strings.Contains(out, "would be updated") || !strings.Contains(out, "skl hook session --agent qwen") || e.read(settings) != original {
+		t.Errorf("the dry run should only show the hook:\n%s", out)
+	}
+	e.fails("needs a yes", "setup", "--qwen-hook")
+	if out := e.ok("setup", "--qwen-hook", "--yes"); strings.Contains(out, "/hooks in Codex") {
+		t.Errorf("Qwen Code's user hooks need no trust step:\n%s", out)
+	}
+	added := e.read(settings)
+	for _, want := range []string{"keep me", `"timeout": 5`, "qwen3-coder", "skl hook session --agent qwen"} {
+		if !strings.Contains(added, want) {
+			t.Errorf("settings.json should contain %q:\n%s", want, added)
+		}
+	}
+	if e.read(settings+".skl-backup") != original {
+		t.Error("the original settings.json should be backed up")
+	}
+	for _, other := range []string{".claude", ".codex", ".cursor"} {
+		if _, err := os.Stat(filepath.Join(e.home, other)); err == nil {
+			t.Errorf("a Qwen-only setup should not write %s", other)
+		}
+	}
+	e.installed(filepath.Join(e.home, ".agents", "skills"), "skilllab")
+	if out := e.ok("setup", "--qwen-hook"); !strings.Contains(out, "unchanged") || e.read(settings) != added {
+		t.Errorf("a second setup should change nothing:\n%s", out)
+	}
+	var res struct{ OK bool }
+	if err := json.Unmarshal([]byte(e.ok("setup", "--show", "--json")), &res); err != nil || !res.OK {
+		t.Errorf("show should be ok on a Qwen-only machine: %v, %v", res, err)
+	}
+
+	e.ok("setup", "--uninstall", "--yes")
+	if got := e.read(settings); strings.Contains(got, "skl hook") || !strings.Contains(got, "keep me") || !strings.Contains(got, "qwen3-coder") {
+		t.Errorf("uninstall should remove only skl's hook:\n%s", got)
+	}
+}
+
+func TestSetupQwenHookFollowsQwenHome(t *testing.T) {
+	e := newEnv(t)
+	e.remote()
+	second := filepath.Join(e.home, "qwen-work")
+	t.Setenv("QWEN_HOME", second)
+	e.ok("setup", "--qwen-hook", "--yes")
+	if !strings.Contains(e.read(filepath.Join(second, "settings.json")), "skl hook session --agent qwen") {
+		t.Error("the hook should be in QWEN_HOME")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".qwen")); err == nil {
+		t.Error("nothing should be written to ~/.qwen when QWEN_HOME is set")
+	}
+}
+
+func TestHookSessionForQwen(t *testing.T) {
+	e := newEnv(t)
+	var res struct {
+		HookSpecificOutput struct {
+			HookEventName     string
+			AdditionalContext string
+		}
+	}
+	if err := json.Unmarshal([]byte(e.ok("hook", "session", "--agent", "qwen")), &res); err != nil || res.HookSpecificOutput.HookEventName != "SessionStart" {
+		t.Fatalf("Qwen Code reads the same JSON as Claude Code: %+v, %v", res, err)
+	}
+	if context := res.HookSpecificOutput.AdditionalContext; !strings.Contains(context, "NOTE") || !strings.Contains(context, filepath.Join(e.home, ".agents", "skills")) {
+		t.Errorf("the warning should name the folder Qwen Code reads: %s", context)
 	}
 }
