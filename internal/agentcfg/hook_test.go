@@ -149,3 +149,46 @@ func TestCursorHooksUseTheirOwnFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestDroidHooksSitAtTheTopLevel(t *testing.T) {
+	added, err := DroidHooks.SetSessionHook(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string][]struct {
+		Hooks []map[string]string
+	}
+	if err := json.Unmarshal(added, &file); err != nil || len(file) != 1 || file["SessionStart"][0].Hooks[0]["command"] != DroidHooks.command {
+		t.Errorf("Droid's hooks.json lists events at the top, with no hooks object: %v\n%s", err, added)
+	}
+	original := `{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"echo bye"}]}]}`
+	added, err = DroidHooks.SetSessionHook([]byte(original))
+	if err != nil || strings.Contains(string(added), `"hooks": {`) || !strings.Contains(string(added), "skl hook session --agent droid") {
+		t.Errorf("SetSessionHook = %s, %v", added, err)
+	}
+	if again, err := DroidHooks.SetSessionHook(added); err != nil || string(again) != string(added) {
+		t.Errorf("a second setup should change nothing: %s, %v", again, err)
+	}
+	removed, err := DroidHooks.RemoveSessionHook(added)
+	if err != nil || DroidHooks.HasSessionHook(removed) {
+		t.Errorf("RemoveSessionHook = %s, %v", removed, err)
+	}
+	for _, want := range []string{"echo mine", `"timeout": 5`, "echo bye"} {
+		if !strings.Contains(string(removed), want) {
+			t.Errorf("the user's %q should stay:\n%s", want, removed)
+		}
+	}
+	if removed, _ := DroidHooks.RemoveSessionHook([]byte(droidOnlyHook())); !IsEmpty(removed) {
+		t.Errorf("removing skl's only hook should leave an empty file: %s", removed)
+	}
+	for _, broken := range []string{"null", "{", `{"SessionStart":{}}`} {
+		if _, err := DroidHooks.SetSessionHook([]byte(broken)); err == nil || !strings.Contains(err.Error(), "hooks.json") {
+			t.Errorf("SetSessionHook(%q) should fail and name hooks.json: %v", broken, err)
+		}
+	}
+}
+
+func droidOnlyHook() string {
+	added, _ := DroidHooks.SetSessionHook(nil)
+	return string(added)
+}
