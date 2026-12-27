@@ -16,6 +16,7 @@ func TestParse(t *testing.T) {
 	}{
 		"list tags":       {in: "---\nname: a-b\ndescription: Does it.\ntags: [go, review]\nagents: [codex]\n---\nBody", want: Skill{Name: "a-b", Description: "Does it.", Tags: []string{"go", "review"}, Agents: []string{"codex"}}},
 		"triggers":        {in: "---\nname: a\ndescription: d\ntriggers: [hello skl, 'hello, world']\nmetadata:\n  triggers: daily lesson\n---\n", want: Skill{Name: "a", Description: "d", Triggers: []string{"hello skl", "hello, world", "daily lesson"}}},
+		"keywords":        {in: "---\nname: a\ndescription: d\nkeywords: [ppt]\nmetadata:\n  keywords: slides, deck\n---\n", want: Skill{Name: "a", Description: "d", Keywords: []string{"ppt", "slides", "deck"}}},
 		"comma tags":      {in: "---\nname: a\ndescription: d\ntags: go, review\n---\n", want: Skill{Name: "a", Description: "d", Tags: []string{"go", "review"}}},
 		"metadata tags":   {in: "---\nname: a\ndescription: d\nmetadata:\n  tags: go\n  other: \"2\"\n---\n", want: Skill{Name: "a", Description: "d", Tags: []string{"go"}}},
 		"folded, CRLF":    {in: "\xef\xbb\xbf---\r\nname: a\r\ndescription: >\r\n  one\r\n  two\r\n---\r\n", want: Skill{Name: "a", Description: "one two"}},
