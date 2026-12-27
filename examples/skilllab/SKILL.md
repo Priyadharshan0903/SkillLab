@@ -18,10 +18,15 @@ Run `skl status --json` before adding, removing, syncing or changing skills. For
 
 ## When you need a skill you don't have
 
-1. Run `skl search <words> --json` with one or two words about the task. Each result has a `match` label. `strong` means its name, triggers, tags or description use your words. `weak` means only its `SKILL.md` text does, and weak results appear only when nothing is strong. Before you install a weak match, read it with `skl show <name> --source <source> --json` and install it only if it clearly fits the task. An empty `skills` list means no skill fits: try one other wording at most, then carry on without a skill. Don't install one that only loosely matches.
-2. Run `skl add <name> --source <source> --json` from inside the project using the verified result’s name and source. Pass each value as a separate argument. This installs the skill and lists it in `.skilllab.json`.
-3. If the new skill isn't in your list yet, read `SKILL.md` in the `path` from the output and follow it.
-4. Tell the user which skill you added and why.
+1. Run `skl search <words> --json` with one or two words about the task. Each result has a `match` label. `strong` means its name, triggers, tags or description use your words. `weak` means it matches less well, for example only in its `SKILL.md` text, and weak results appear only when nothing is strong.
+2. `skl search` matches words, not meaning. If the `skills` list is empty or every result is weak, search again with two or three other wordings before you decide, one search each:
+   - the tool, file type or format involved, such as `pptx`, `dockerfile` or `matplotlib`
+   - a short form or a longer form, such as `k8s` and `kubernetes`, or `i18n` and `translation`
+   - what the skill would be called, in plain words, such as `slide deck` for "slides for a talk", or `announcement` for "memo to the whole team"
+3. Use a strong match from any of these searches. Before you install a weak match, read it with `skl show <name> --source <source> --json` and install it only if it clearly fits the task. If nothing fits after the other wordings, carry on without a skill and don't search again for the same task. Don't install one that only loosely matches.
+4. Run `skl add <name> --source <source> --json` from inside the project using the verified result’s name and source. Pass each value as a separate argument. This installs the skill and lists it in `.skilllab.json`.
+5. If the new skill isn't in your list yet, read `SKILL.md` in the `path` from the output and follow it.
+6. Tell the user which skill you added and why.
 
 If the output lists `scripts`, read a script before you run it, and ask the user first if it does anything they didn't ask for.
 
