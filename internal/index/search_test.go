@@ -149,6 +149,45 @@ func BenchmarkSearch(b *testing.B) {
 	}
 }
 
+// TestOtherFormsOfAWordMatch covers issue #39: the stemmer joins words from
+// the same root, not only plurals and -ing or -ed endings.
+func TestOtherFormsOfAWordMatch(t *testing.T) {
+	entries := []Entry{
+		{Name: "a11y-audit", Description: "Audit web pages for accessibility."},
+		{Name: "i18n-setup", Description: "Prepare an app for localization."},
+		{Name: "release-deploy", Description: "Deploy a release to production."},
+	}
+	for query, want := range map[string]string{
+		"accessible":  "a11y-audit",
+		"localize":    "i18n-setup",
+		"deployments": "release-deploy",
+	} {
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+}
+
+// TestKeywordsAreSearched covers issue #38: a skill's own keywords find it as
+// a strong match, ahead of a skill that has the word only in its text.
+func TestKeywordsAreSearched(t *testing.T) {
+	entries := []Entry{
+		{Name: "presentation-decks", Description: "Build presentation decks as PowerPoint files.", Keywords: []string{"ppt", "slides", "deck"}},
+		{Name: "meeting-notes", Description: "Take notes in meetings.", Text: "Paste the ppt link at the top."},
+		{Name: "excel-sheets", Description: "Build spreadsheets with formulas.", Keywords: []string{"xls"}},
+	}
+	for query, want := range map[string]string{
+		"ppt":         "presentation-decks",
+		"slides":      "presentation-decks",
+		"xls":         "excel-sheets",
+		"meeting ppt": "meeting-notes",
+	} {
+		if got := describe(Search(entries, query)); got != want {
+			t.Errorf("search %q = %s, want %s", query, got, want)
+		}
+	}
+}
+
 // TestPoorMatchesAreWeak covers issue #36: a short typo match and a skill that
 // has fewer than half of the search's words are not strong matches.
 func TestPoorMatchesAreWeak(t *testing.T) {

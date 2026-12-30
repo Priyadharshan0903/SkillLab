@@ -3,6 +3,7 @@ module github.com/Priyadharshan0903/SkillLab
 go 1.27.1
 
 require (
+	github.com/kljensen/snowball v0.10.0
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6
 )

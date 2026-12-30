@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kljensen/snowball/english"
 )
 
 // Match labels say how far a result can be trusted.
@@ -28,6 +30,7 @@ const (
 	nameField field = iota
 	triggersField
 	tagsField
+	keywordsField
 	descriptionField
 	bodyField
 	fieldCount
@@ -37,8 +40,8 @@ const (
 // Longer fields are adjusted for length, so a long SKILL.md doesn't win just by
 // repeating a word.
 var (
-	fieldWeights    = [fieldCount]float64{10, 6, 4, 3, 1}
-	fieldLengthNorm = [fieldCount]float64{0, 0.3, 0, 0.5, 0.75}
+	fieldWeights    = [fieldCount]float64{10, 6, 4, 3.5, 3, 1}
+	fieldLengthNorm = [fieldCount]float64{0, 0.3, 0, 0.3, 0.5, 0.75}
 )
 
 // rarity is how much a word counts: less when many skills have it. It is a
@@ -108,11 +111,11 @@ type hit struct {
 	score        float64
 }
 
-// Search ranks skills with BM25F over their name, triggers, tags, description
-// and SKILL.md text. Common words are ignored, and words match whole, allowing
-// for plurals and -ing or -ed endings. Aliases such as k8s count, and so do
-// one-letter typos of words that no skill uses. When any result is a strong
-// match, weak ones are left out. An empty result means no skill fits.
+// Search ranks skills with BM25F over their name, triggers, tags, keywords,
+// description and SKILL.md text. Common words are ignored, and words match
+// whole, allowing for other forms of the same word. Aliases such as k8s count,
+// and so do one-letter typos of words that no skill uses. When any result is a
+// strong match, weak ones are left out. An empty result means no skill fits.
 func Search(entries []Entry, query string) []Result {
 	terms := queryTerms(query)
 	docs := make([]document, len(entries))
@@ -260,7 +263,7 @@ func (t term) canBeTypo() bool {
 // checked against distinct words only.
 func newDocument(entry Entry, vocabulary map[string]string) document {
 	doc := document{entry: entry}
-	texts := [fieldCount]string{entry.Name, strings.Join(entry.Triggers, "\n"), strings.Join(entry.Tags, "\n"), entry.Description, entry.Text}
+	texts := [fieldCount]string{entry.Name, strings.Join(entry.Triggers, "\n"), strings.Join(entry.Tags, "\n"), strings.Join(entry.Keywords, "\n"), entry.Description, entry.Text}
 	for f, text := range texts {
 		doc.counts[f] = map[string]int{}
 		eachWord(text, func(word string) {
@@ -371,40 +374,16 @@ func eachWord(text string, fn func(string)) {
 	}
 }
 
-// stem removes plural, -ing and -ed endings and a final e, so that diagram and
-// diagrams, or release, releases and released, match each other. It is
-// deliberately simple: search words go through the same steps, so a stem only
-// has to be consistent, not a real word.
+// stem reduces a word to its English root with the Porter2 (Snowball) stemmer,
+// so that release, releases and released, or accessible and accessibility,
+// match each other. Search words go through the same steps, so a stem only has
+// to be consistent, not a real word. Short words and words with digits, such
+// as k8s, are kept as they are.
 func stem(word string) string {
 	if len([]rune(word)) <= 3 || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
 		return word
 	}
-	switch {
-	case strings.HasSuffix(word, "ies") && len(word) > 4:
-		word = strings.TrimSuffix(word, "ies") + "y"
-	case strings.HasSuffix(word, "ss"), strings.HasSuffix(word, "us"), strings.HasSuffix(word, "is"):
-	case strings.HasSuffix(word, "s"):
-		word = strings.TrimSuffix(word, "s")
-	}
-	for _, ending := range []string{"ing", "ed"} {
-		if rest, ok := strings.CutSuffix(word, ending); ok && len(rest) >= 4 {
-			word = undouble(rest)
-			break
-		}
-	}
-	if rest, ok := strings.CutSuffix(word, "e"); ok && len(rest) >= 4 {
-		word = rest
-	}
-	return word
-}
-
-// undouble turns debugg into debug and runn into run, but keeps install.
-func undouble(word string) string {
-	n := len(word)
-	if n >= 2 && word[n-1] == word[n-2] && !strings.ContainsRune("aeioulsz", rune(word[n-1])) {
-		return word[:n-1]
-	}
-	return word
+	return english.Stem(word, true)
 }
 
 func isOneTypoApart(first, second string) bool {
