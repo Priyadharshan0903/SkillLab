@@ -73,6 +73,8 @@ skl push              # or skl push my-skill to publish only that one
 
 To use your skills in the Claude desktop app, run `skl marketplace init` in your skills repo. It writes the plugin and marketplace files and an icon, then tells you how to add the repo in the app.
 
+To have your agents suggest every library skill when you type `/` or `$`, without loading them into context, run [`skl setup --menus`](docs/cli.md#skill-menus).
+
 To remove `skl` and everything it added to a machine, run `skl uninstall`, then `brew uninstall skl`.
 
 **[CLI guide](docs/cli.md)**: every command with examples, common tasks and fixes for errors.

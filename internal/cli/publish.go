@@ -93,6 +93,9 @@ func planImport(folder, repo string, force bool) (importedSkill, error) {
 	if err != nil {
 		return importedSkill{}, err
 	}
+	if target.IsMenuLink(filepath.Clean(absolutePath)) {
+		return importedSkill{}, fmt.Errorf("%s is a link to the skill in your library, so edits there are already in your library; run skl push to publish them", folder)
+	}
 	loaded, err := skill.LoadFromAnyFolder(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return importedSkill{}, fmt.Errorf("%s is not a skill folder: it has no %s", folder, skill.FileName)
@@ -210,10 +213,20 @@ func (a *app) pushCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("your changes are committed on this machine but not pushed; run skl push again: %w", err)
 			}
-			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed, "left_out": leftOut}, func() {
+			a.refreshMenus()
+			editedCopies := []string{}
+			var hint string
+			if !pushed {
+				_, edited := a.installedCopies()
+				for _, action := range edited {
+					editedCopies = append(editedCopies, action.Path)
+				}
+				hint = a.editedCopiesHint(edited)
+			}
+			a.print(map[string]any{"repo": repo, "skills": append([]string{}, changedSkills...), "pushed": pushed, "edited_copies": editedCopies, "left_out": leftOut}, func() {
 				switch {
 				case !pushed:
-					a.printf("Nothing to push.\n")
+					a.printf("Nothing to push.\n%s", hint)
 				case len(changedSkills) == 0:
 					a.printf("Pushed.\n")
 				default:

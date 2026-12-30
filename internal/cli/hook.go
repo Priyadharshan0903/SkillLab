@@ -17,6 +17,7 @@ import (
 
 const sessionInstructions = "skl is installed. The user keeps their agent skills in their own git repo and skl installs them per project. " +
 	"When a task needs a skill that no loaded skill covers, run 'skl search <words> --json', then 'skl add <name> --json' inside the project, and tell the user what you added. " +
+	"skl search matches words, not meaning, so if it finds nothing or only weak matches, try two or three other wordings first. " +
 	"Read any script a skill lists before running it. " +
 	"Do not run 'skl push', 'skl init' or any --force flag unless the user asks."
 
@@ -46,13 +47,15 @@ func (a *app) hookCmd() *cobra.Command {
 			if a.home == "" {
 				return nil
 			}
+			notes := a.sessionNotes()
+			a.refreshInBackground()
 			encoder := json.NewEncoder(a.out)
 			encoder.SetEscapeHTML(false)
-			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))))
+			return encoder.Encode(sessionHookOutput(agent, sessionContext(target.SkillsPath(a.home, true, agent))+notes))
 		},
 	}
 	session.Flags().StringVar(&agent, "agent", target.ClaudeCode, "the agent that runs the hook")
-	cmd.AddCommand(session, a.promptHookCmd())
+	cmd.AddCommand(session, a.promptHookCmd(), a.hookRefreshCmd())
 	return cmd
 }
 

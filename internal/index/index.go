@@ -32,6 +32,7 @@ type Entry struct {
 	Description string   `json:"description"`
 	Tags        []string `json:"tags"`
 	Triggers    []string `json:"triggers,omitempty"`
+	Keywords    []string `json:"keywords,omitempty"`
 	Agents      []string `json:"agents"`
 	Path        string   `json:"path"`
 	Hash        string   `json:"hash"`
@@ -93,6 +94,7 @@ func (e *Entry) Describe(described *skill.Skill, knownAgents []string) {
 	e.Description = described.Description
 	e.Tags = append([]string{}, described.Tags...)
 	e.Triggers = described.Triggers
+	e.Keywords = described.Keywords
 	e.Agents = described.Agents
 	if len(e.Agents) == 0 {
 		e.Agents = knownAgents

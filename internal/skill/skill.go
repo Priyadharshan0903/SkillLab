@@ -26,6 +26,7 @@ type Skill struct {
 	Description string
 	Tags        []string
 	Triggers    []string
+	Keywords    []string
 	Agents      []string
 	Text        string
 }
@@ -33,6 +34,7 @@ type Skill struct {
 type labels struct {
 	Tags     stringList `yaml:"tags"`
 	Triggers stringList `yaml:"triggers"`
+	Keywords stringList `yaml:"keywords"`
 	Agents   stringList `yaml:"agents"`
 }
 
@@ -112,6 +114,7 @@ func parse(data []byte) (*Skill, error) {
 		Description: description,
 		Tags:        append(fields.Tags, fields.Metadata.Tags...),
 		Triggers:    append(fields.Triggers, fields.Metadata.Triggers...),
+		Keywords:    append(fields.Keywords, fields.Metadata.Keywords...),
 		Agents:      append(fields.Agents, fields.Metadata.Agents...),
 		Text:        string(data),
 	}, nil

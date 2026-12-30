@@ -21,8 +21,10 @@ name: %s
 # Say what the skill does and when an agent should use it.
 description: ""
 tags: []
-# Optional phrases for skl catalog
+# Optional: other words people use for this skill, for skl search,
+# and phrases for skl catalog
 # metadata:
+#   keywords: []
 #   triggers: ["my custom request"]
 ---
 
