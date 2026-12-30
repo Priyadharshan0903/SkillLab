@@ -21,32 +21,39 @@ import (
 var errAlreadyReported = errors.New("")
 
 type app struct {
-	out     io.Writer
-	json    bool
-	home    string
-	cwd     string
-	machine *config.Machine
+	out  io.Writer
+	json bool
+	// gainNoResults is set by a search that found nothing, for skl gain.
+	gainNoResults bool
+	home          string
+	cwd           string
+	machine       *config.Machine
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
-	a := &app{out: stdout}
+	counted := &countingWriter{w: stdout}
+	a := &app{out: counted}
 	root := a.rootCmd()
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	err := root.Execute()
-	if err == nil {
-		return 0
-	}
-	if errors.Is(err, errAlreadyReported) {
-		return 1
-	}
-	if a.json || slices.Contains(args, "--json") {
+	cmd, err := root.ExecuteC()
+	code := 0
+	switch {
+	case err == nil:
+	case errors.Is(err, errAlreadyReported):
+		code = 1
+	case a.json || slices.Contains(args, "--json"):
 		a.printJSON(map[string]string{"error": err.Error()})
-	} else {
+		code = 1
+	default:
 		fmt.Fprintln(stderr, "error:", err)
+		code = 1
 	}
-	return 1
+	if cmd != nil {
+		a.recordCommandGain(cmd, cmd.Flags().Args(), counted.n)
+	}
+	return code
 }
 
 func (a *app) rootCmd() *cobra.Command {
@@ -64,7 +71,7 @@ func (a *app) rootCmd() *cobra.Command {
 	root.AddCommand(
 		a.initCmd(), a.setupCmd(), a.listCmd(), a.searchCmd(), a.catalogCmd(), a.showCmd(),
 		a.addCmd(), a.removeCmd(), a.syncCmd(), a.updateCmd(), a.statusCmd(), a.agentsCmd(),
-		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(), a.uninstallCmd(), a.doctorCmd(),
+		a.newCmd(), a.importCmd(), a.indexCmd(), a.pushCmd(), a.hookCmd(), a.uninstallCmd(), a.doctorCmd(), a.gainCmd(),
 	)
 	return root
 }
