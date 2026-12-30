@@ -109,6 +109,7 @@ func (d *doctor) run() {
 	if gitOK {
 		d.checkLibraries()
 	}
+	d.checkBackgroundPull()
 	scopes := d.checkProject()
 	if gitOK && len(d.machine.Sources) > 0 {
 		d.checkInstalledSkills(scopes)
@@ -185,6 +186,30 @@ func (d *doctor) loadEnvironment() bool {
 	}
 	d.ok("%s can be read", d.shortPath(configPath))
 	return true
+}
+
+// checkBackgroundPull reports what the session hook's last background pull
+// did, as recorded in ~/.skilllab/last-pull. It reads only that file, so it
+// works offline too. The pull runs only while the skill menus are on.
+func (d *doctor) checkBackgroundPull() {
+	if !d.menusOn() {
+		return
+	}
+	state := d.loadPullState()
+	when := func(t time.Time) string { return t.Local().Format("2 Jan 2006 15:04") }
+	switch {
+	case state.Tried.IsZero():
+		d.ok("the background pull hasn't run yet; the session hook starts it")
+	case state.Error == "":
+		d.ok("the background pull works: your library last synced %s", when(state.Synced))
+	default:
+		synced := "it has never synced"
+		if !state.Synced.IsZero() {
+			synced = "it last synced " + when(state.Synced)
+		}
+		d.problem("skl update, which pulls in the foreground and shows the whole error",
+			"the background pull failed at %s, so your library isn't current (%s): %s", when(state.Tried), synced, state.Error)
+	}
 }
 
 func (d *doctor) checkLibraries() {
