@@ -207,3 +207,31 @@ func TestUninstallRemovesTheGainLog(t *testing.T) {
 		t.Errorf("skl uninstall should remove %s: %v", gainFile, err)
 	}
 }
+
+// TestMenuLinksCountAsAvoided: a skill that skl setup --menus linked into the
+// global folder is in the / menu but not in Claude's list of skills, so its
+// listing is still kept out of the session.
+func TestMenuLinksCountAsAvoided(t *testing.T) {
+	e := newEnv(t)
+	e.ok("init", "--repo", e.repo)
+	e.ok("setup", "--menus", "--yes")
+	if err := os.Remove(filepath.Join(e.home, ".skilllab", gainFile)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	e.ok("hook", "session")
+	e.ok("hook", "session", "--agent", "codex")
+	events := e.gainEvents()
+	if len(events) != 2 {
+		t.Fatalf("want 2 sessions, got %+v", events)
+	}
+	// go-review and k8s-debug are only links; skilllab is a real copy.
+	claude, codex := events[0], events[1]
+	full := len("go-review") + len("Review Go changes.") + len("k8s-debug") + len("Debug pods.") + 2*listingOverhead
+	if claude.NotLoaded != 2 || claude.Avoided != full {
+		t.Errorf("Claude Code: avoided %d over %d skills, want %d over 2", claude.Avoided, claude.NotLoaded, full)
+	}
+	// Codex lists a linked skill by name, so only its description is avoided.
+	if want := len("Review Go changes.") + len("Debug pods."); codex.NotLoaded != 2 || codex.Avoided != want {
+		t.Errorf("Codex: avoided %d over %d skills, want %d over 2", codex.Avoided, codex.NotLoaded, want)
+	}
+}

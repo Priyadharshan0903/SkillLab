@@ -133,7 +133,9 @@ func (a *app) recordSessionGain(agent string, written int) {
 	if err != nil {
 		return
 	}
-	installed := map[string]bool{}
+	// A link from skl setup --menus puts a skill in the / or $ menu, not in
+	// the agent's list of skills, so it doesn't count as installed.
+	installed, linked := map[string]bool{}, map[string]bool{}
 	folders := []string{target.SkillsPath(a.home, true, agent)}
 	if cwd, err := os.Getwd(); err == nil {
 		if root, err := config.FindProject(cwd, a.home); err == nil {
@@ -143,7 +145,11 @@ func (a *app) recordSessionGain(agent string, written int) {
 	for _, folder := range folders {
 		found, _ := os.ReadDir(folder)
 		for _, entry := range found {
-			installed[entry.Name()] = true
+			if target.IsMenuLink(filepath.Join(folder, entry.Name())) {
+				linked[entry.Name()] = true
+			} else {
+				installed[entry.Name()] = true
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -159,7 +165,15 @@ func (a *app) recordSessionGain(agent string, written int) {
 			}
 			seen[entry.Name] = true
 			event.NotLoaded++
-			event.Avoided += len(entry.Name) + len(entry.Description) + listingOverhead
+			switch {
+			case !linked[entry.Name] || agent == target.ClaudeCode:
+				// Claude Code hides a linked skill from its list with skillOverrides.
+				event.Avoided += len(entry.Name) + len(entry.Description) + listingOverhead
+			default:
+				// Codex 0.176 and later lists skills by name only, so only the
+				// description is avoided. Cursor is counted the same way.
+				event.Avoided += len(entry.Description)
+			}
 		}
 	}
 	a.recordGain(event)

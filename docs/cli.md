@@ -581,7 +581,7 @@ By command (tokens spent)
   show                         1       99     99  █░░░░░░░░░
 ```
 
-- **Avoided:** each time a session starts, the names and descriptions of the library skills that aren't installed for that agent, globally or in the project. Without `skl`, an agent would list them all.
+- **Avoided:** each time a session starts, the names and descriptions of the library skills that aren't installed for that agent, globally or in the project. Without `skl`, an agent would list them all. A link from `skl setup --menus` counts as not installed. Claude Code keeps it out of its list, so its whole listing counts. Codex lists it by name, so only its description counts, and Cursor is counted the same way.
 - **Spent:** the session hook's text, and what `skl search`, `list`, `show` and `add` print with `--json`, which is how agents run them.
 - **Net saved** is avoided minus spent, and can be negative. A `SKILL.md` body loads only when it's used, with or without `skl`, so it isn't counted.
 
